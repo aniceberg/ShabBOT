@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "shabbot"
 NAME: Final = "ShabBOT"
-VERSION: Final = "0.4.0b1"
+VERSION: Final = "0.4.0b2"
 
 STORAGE_VERSION: Final = 1
 STORAGE_KEY_CONFIG: Final = f"{DOMAIN}.config"
