@@ -103,6 +103,7 @@ export interface Settings {
   grace_seconds: number;
   storm_max_reverts: number;
   storm_window_min: number;
+  device_check_min: number;
   notify_service: string;
   notify_overrides: boolean;
 }
@@ -117,6 +118,30 @@ export interface Config {
   assignments: Record<string, { routine_id?: string; skip?: boolean; disabled_actions?: string[] }>;
   devices: Record<string, DeviceConfig>;
   omer: OmerConfig;
+  reminders: RemindersConfig;
+}
+
+export type ReminderGroup = "candle" | "candle_now" | "shkia" | "shkia_final" | "motzei" | "next_meal";
+export type ReminderKind = ReminderGroup | "next_meal_now";
+export interface RemindersConfig {
+  enabled: boolean;
+  players: string[];
+  voices: OmerVoice[];
+  pause_s: number;
+  volume: number | null;
+  lead_s: number;
+  groups: Partial<Record<ReminderGroup, boolean>>;
+  marks: Partial<Record<"candle" | "shkia" | "next_meal", number[]>>;
+  final_min: number;
+  templates: Partial<Record<ReminderKind, string>>;
+}
+export interface UpcomingReminder {
+  kind: ReminderKind;
+  block_id: string;
+  at: string;
+  fire_at: string;
+  minutes: number;
+  text: string;
 }
 
 export type Nusach = "edot_hamizrach" | "ashkenaz" | "sefard";
@@ -162,6 +187,8 @@ export interface Meta {
   detectors: string[];
   default_device: Required<DeviceConfig>;
   default_omer: OmerConfig;
+  default_reminders: RemindersConfig;
+  reminder_templates: Record<ReminderKind, string>;
   location: { latitude: number; longitude: number; time_zone: string; elevation: number };
   is_admin: boolean;
 }

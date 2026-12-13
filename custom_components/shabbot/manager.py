@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta
 from functools import partial
 import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import CONF_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, State, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_point_in_time,
     async_track_state_change_event,
     async_track_time_change,
@@ -25,6 +28,7 @@ from . import links
 from .const import PLAN_HORIZON_DAYS, POLL_SECONDS, SIGNAL_ACTIVITY, SIGNAL_UPDATE, SIMULATION_IDLE_MINUTES
 from .core import astro, gestures, jcal, planner
 from .omer import OmerAnnouncer
+from .reminders import ReminderAnnouncer
 from .store import ShabbotStore, device_config
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,6 +36,11 @@ _LOGGER = logging.getLogger(__name__)
 OFF_STATES = {"off", "closed", "standby", "idle", "paused"}
 ECHO_SECONDS = 20  # a state matching our last command within this window is our own echo
 SERVICE_TIMEOUT = 30
+# Some Z-Wave switches (HomeSeer HS-WS100+) send a Central Scene "pressed" event for a press at the wall but
+# never report the new on/off state, so protection can't see the change. After a press on a protected
+# device, ShabBOT asks the switch for its state. The wait lets a run of presses or a hold finish first.
+PRESS_REFRESH_SECONDS = 1.5
+REFRESH_DOMAINS = {"switch", "light"}
 
 
 def _hhmm(value: str | None) -> time | None:
@@ -73,6 +82,11 @@ def service_calls(entity_id: str, state: str, attrs: dict[str, Any]) -> list[tup
     return [("homeassistant", "turn_on" if state == "on" else "turn_off", target)]
 
 
+@callback
+def _is_central_scene(data: Any) -> bool:
+    return data.get("command_class") == gestures.CENTRAL_SCENE_CC
+
+
 class ShabbotManager:
     """One instance per config entry (ShabBOT is single-instance)."""
 
@@ -94,6 +108,8 @@ class ShabbotManager:
         self._unsubs: list[CALLBACK_TYPE] = []
         self._state_unsub: CALLBACK_TYPE | None = None
         self._event_unsubs: list[CALLBACK_TYPE] = []
+        self._press_timers: dict[str, CALLBACK_TYPE] = {}  # Z-Wave device id -> pending state refresh
+        self._device_check_unsub: CALLBACK_TYPE | None = None
         self._boundary_unsub: CALLBACK_TYPE | None = None
         self._block_unsub: CALLBACK_TYPE | None = None
         self._next_boundary: datetime | None = None
@@ -101,6 +117,7 @@ class ShabbotManager:
         self._simulation_timer: CALLBACK_TYPE | None = None
         self._simulation_before: dict[str, str] = {}  # entity -> on/off before test mode first touched it
         self.omer = OmerAnnouncer(self)
+        self.reminders = ReminderAnnouncer(self)
 
     # ------------------------------------------------------------ config accessors
 
@@ -149,13 +166,16 @@ class ShabbotManager:
 
     async def async_stop(self) -> None:
         for unsub in [*self._unsubs, *self._event_unsubs, *self._pending_revert.values(),
-                      *self._override_timers.values()]:
+                      *self._override_timers.values(), *self._press_timers.values()]:
             unsub()
-        for unsub in (self._state_unsub, self._boundary_unsub, self._block_unsub, self._simulation_timer):
+        for unsub in (self._state_unsub, self._boundary_unsub, self._block_unsub, self._simulation_timer,
+                      self._device_check_unsub):
             if unsub:
                 unsub()
         self._unsubs.clear()
+        self._press_timers.clear()
         self.omer.cancel()
+        self.reminders.cancel()
         await self.store.async_flush()
 
     @callback
@@ -186,9 +206,11 @@ class ShabbotManager:
             self.links.setdefault(link.b, []).append(link)
         self._subscribe_states()
         self._subscribe_events()
+        self._schedule_device_check()
         self._schedule_next_boundary()
         self._schedule_block_change()
         self.omer.schedule()
+        self.reminders.schedule()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
     def managed_entities(self) -> list[str]:
@@ -215,6 +237,8 @@ class ShabbotManager:
                 event_types |= {m["event_type"] for m in (ov.get("start"), ov.get("end")) if m}
         for event_type in event_types:
             self._event_unsubs.append(self.hass.bus.async_listen(event_type, self._on_bus_event))
+        self._event_unsubs.append(self.hass.bus.async_listen(
+            gestures.ZWAVE_EVENT, self._on_zwave_press, event_filter=_is_central_scene))
 
     @callback
     def _schedule_next_boundary(self) -> None:
@@ -457,6 +481,111 @@ class ShabbotManager:
                 continue
             if not matches(state, desired.state) and now - state.last_changed > grace:
                 self.hass.async_create_task(self._revert(entity_id))
+
+    # ------------------------------------------------------------ Z-Wave presses
+
+    @callback
+    def _on_zwave_press(self, event: Event) -> None:
+        """A paddle was pressed on a Z-Wave device: read its real state once the presses stop."""
+        device_id = event.data.get("device_id")
+        if not device_id or not self._press_refresh_targets(device_id):
+            return
+        if timer := self._press_timers.pop(device_id, None):
+            timer()
+        self._press_timers[device_id] = async_call_later(
+            self.hass, PRESS_REFRESH_SECONDS, partial(self._press_refresh_due, device_id))
+
+    @callback
+    def _press_refresh_due(self, device_id: str, _now: datetime) -> None:
+        self._press_timers.pop(device_id, None)
+        self.hass.async_create_task(self._refresh_after_press(device_id))
+
+    def _press_refresh_targets(self, device_id: str) -> list[str]:
+        """The device's Z-Wave switch/light entities, if ShabBOT is protecting the device right now.
+
+        A protected entity counts when it's on the device itself, or linked to an entity there (a switch_as_x
+        light wrapping the Z-Wave switch, a group).
+        """
+        reg = er.async_get(self.hass)
+        entries = er.async_entries_for_device(reg, device_id)
+        on_device = {e.entity_id for e in entries}
+        now = self.now()
+        for entity_id in self.managed_entities():
+            related = {entity_id}
+            for link in self.links.get(entity_id, ()):
+                related |= {link.a, link.b}
+            if (related & on_device and entity_id not in self.overrides
+                    and self.protected_desired(entity_id, now) is not None):
+                break
+        else:
+            return []
+        return sorted(e.entity_id for e in entries if e.platform == "zwave_js" and e.domain in REFRESH_DOMAINS)
+
+    async def _refresh_after_press(self, device_id: str) -> None:
+        await self._ask_devices(zwave=self._press_refresh_targets(device_id))
+
+    async def _ask_devices(self, zwave: Iterable[str] = (), other: Iterable[str] = ()) -> None:
+        """Have the integrations read these entities' state from the devices themselves.
+
+        Z-Wave entities only report what the device last sent, so they're read with zwave_js.refresh_value.
+        Other entities get homeassistant.update_entity, which polls integrations that poll and is harmless
+        for the rest. A changed state then reaches protection like any manual change.
+        """
+        calls = []
+        if (zwave := sorted(set(zwave))) and self.hass.services.has_service("zwave_js", "refresh_value"):
+            calls.append(("zwave_js", "refresh_value", zwave))
+        if (other := sorted(set(other))) and self.hass.services.has_service("homeassistant", "update_entity"):
+            calls.append(("homeassistant", "update_entity", other))
+        for domain, service, targets in calls:
+            try:
+                async with asyncio.timeout(SERVICE_TIMEOUT):
+                    await self.hass.services.async_call(domain, service, {"entity_id": targets}, blocking=True)
+            except Exception as err:  # noqa: BLE001 - a slow or dead node must not stop the engine
+                _LOGGER.debug("Couldn't read the state of %s: %s", targets, err)
+
+    # ------------------------------------------------------------ device check
+
+    @callback
+    def _schedule_device_check(self) -> None:
+        if self._device_check_unsub:
+            self._device_check_unsub()
+            self._device_check_unsub = None
+        minutes = float(self.settings.get("device_check_min") or 0)
+        if minutes > 0:
+            self._device_check_unsub = async_track_time_interval(
+                self.hass, self._device_check_due, timedelta(minutes=minutes))
+
+    @callback
+    def _device_check_due(self, _now: datetime) -> None:
+        self.hass.async_create_task(self.async_check_devices())
+
+    async def async_check_devices(self) -> None:
+        """Ask every protected device for its real state, so a change HA never heard about gets undone.
+
+        Skips devices with an override running (someone chose to use them) and anything not protected now.
+        """
+        now = self.now()
+        reg = er.async_get(self.hass)
+        sources = {entry.entry_id: entry.options.get(CONF_ENTITY_ID)
+                   for entry in self.hass.config_entries.async_entries("switch_as_x")}
+        zwave: set[str] = set()
+        other: set[str] = set()
+        for entity_id in self.timeline.entities:
+            if entity_id in self.overrides or self.protected_desired(entity_id, now) is None:
+                continue
+            entry = reg.async_get(entity_id)
+            if entry is None:
+                other.add(entity_id)
+                continue
+            if entry.platform == "switch_as_x":
+                src = sources.get(entry.config_entry_id)
+                source = er.async_resolve_entity_id(reg, src) if src else None
+                entry = reg.async_get(source) if source else None
+                if entry is None:
+                    continue
+            (zwave if entry.platform == "zwave_js" else other).add(entry.entity_id)
+        if zwave or other:
+            await self._ask_devices(zwave, other)
 
     # ------------------------------------------------------------ overrides
 

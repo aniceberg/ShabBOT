@@ -38,9 +38,9 @@ export function ModesPage() {
   return (
     <div className="sb-stack">
       <div className="sb-card sb-card-pad">
-        <h3 className="sb-section-title">Summer & vacation modes</h3>
+        <h3 className="sb-section-title">Vacation mode</h3>
         <p className="sb-hint">
-          While a mode is active, it replaces the default rules for the meals you set here. Choose “Use default rules”
+          While vacation mode is active, it replaces the default rules for the meals you set here. Choose “Use default rules”
           to leave that meal alone. A one-time choice on the calendar still wins over a mode.
         </p>
       </div>
@@ -76,7 +76,6 @@ export function ModesPage() {
         </div>
       ))}
       <div className="sb-row">
-        <button className="sb-btn" onClick={() => add("Summer")}><Icon name="plus" size={16} /> Summer mode</button>
         <button className="sb-btn" onClick={() => add("Vacation")}><Icon name="plus" size={16} /> Vacation mode</button>
       </div>
       <SaveBar dirty={dirty} saving={saving} error={error} onSave={save} onReset={reset} />

@@ -14,6 +14,8 @@ const KIND: Record<string, { label: string; cls: string }> = {
   storm: { label: "Gave up", cls: "sb-badge-danger" },
   error: { label: "Error", cls: "sb-badge-danger" },
   settings: { label: "Settings", cls: "" },
+  reminder: { label: "Reminder", cls: "sb-badge-accent" },
+  omer: { label: "Omer", cls: "sb-badge-accent" },
 };
 
 type Filter = "all" | "changes" | "overrides" | "problems";

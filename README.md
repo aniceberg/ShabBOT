@@ -13,10 +13,11 @@ Set your home's Shabbat and Yom Tov schedule once, and ShabBOT runs it. It works
 - **Calendar:** see every Shabbat and Yom Tov by year, month, week or day, with the routine planned for each meal.
 - **Routines:** build plans like "Standard Friday night" or "Lunch hosting guests" from rows such as *chandelier on from `sunset+18m` until `11:45pm`*.
 - **Default rules:** choose a routine for each meal once, then change or skip any single meal from the calendar.
-- **Summer and vacation modes:** switch plans for a date range, or until you end the mode.
-- **Device protection:** if a device changes unexpectedly during Shabbat or Yom Tov, ShabBOT puts it back.
+- **Vacation mode:** switch plans for a date range, or until you end it.
+- **Device protection:** if a device changes unexpectedly during Shabbat or Yom Tov, ShabBOT puts it back. It also asks protected devices for their real state every 10 minutes (change it under **Settings › Behavior**), and right after a Z-Wave paddle press, to catch switches that don't report presses at the wall.
 - **Intentional overrides:** a triple-tap or a learned button press pauses protection on a device for a set time.
 - **Test mode:** rehearse the schedule on your real devices before you rely on it.
+- **Spoken reminders:** your speakers count down to candle lighting and shkia, say when to stop melacha, and say when it's permitted again.
 - **Sefirat Haomer:** your speakers announce each night's count, in your nusach, at the time you choose.
 - **Built-in zmanim:** ShabBOT calculates its own times and doesn't need Home Assistant's Jewish Calendar integration.
 
@@ -88,9 +89,9 @@ The test really does change your devices, even in dry run. When it ends, they go
 
 On the **Calendar** tab, select a meal, then choose a different routine or **Skip this meal**. Your default rules stay as they are.
 
-### Summer and vacation
+### Vacation
 
-On the **Summer & vacation** tab, add a mode with its dates and its routines, or tick **No end date**. An active mode takes priority over your default rules, but not over a choice for a single date on the calendar.
+On the **Vacation** tab, add a vacation mode with its dates and its routines, or tick **No end date**. An active vacation mode takes priority over your default rules, but not over a choice for a single date on the calendar.
 
 For early Shabbat in the summer, go to the **Settings** tab and turn on **Start Shabbat early in the summer**. Write routine rows with `candle_lighting` rather than `sunset` if they should move with it.
 
@@ -111,6 +112,23 @@ Zooz switches send these events only when scene control is enabled in the device
 If a device keeps changing back, ShabBOT eventually stops correcting it, by default after 5 corrections in 10 minutes. The **Devices** tab shows it as **Paused**. Open the device and choose **Resume protection**.
 
 To be told when this happens, choose a notification service on the **Settings** tab.
+
+### Spoken reminders
+
+On the **Reminders** tab, tick **Speak reminders**, choose your speakers and a text-to-speech engine, and save. By default ShabBOT says:
+
+| When | What |
+|---|---|
+| 60, 30, 15 and 5 minutes before candle lighting | "About an hour until candle lighting, at 6:08." |
+| At candle lighting | "It's candle lighting time." |
+| The same marks before shkia, once candles are lit | "About fifteen minutes until shkia." |
+| 1 minute before shkia | "Shkia is in about a minute. Time to stop all melacha." |
+| When Shabbat or Yom Tov ends | "It's motzei Shabbat. Melacha is permitted." |
+| On a second Yom Tov night that isn't Shabbat | A countdown to when you may start getting the next meal ready, then "You can start getting the next meal ready now." |
+
+Each reminder has its own switch, minute marks and wording. "Melacha is permitted" is only said when the whole Shabbat or Yom Tov is over, never on a night in the middle of it. If speakers like Sonos start a few seconds late, set **Start early**. The **Coming up** table lists everything for the next ten days. Reminders aren't said late after Home Assistant was down, they're skipped during test mode, and while dry run is on they're only written to the **Activity** tab.
+
+The reminders are based on Yehuda Haber's announcements in his [fork of ShabBOT](https://github.com/yehudahaber/ShabBOT).
 
 ### Count the Omer
 

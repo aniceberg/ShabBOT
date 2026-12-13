@@ -9,6 +9,7 @@ import { RoutinesPage } from "./pages/RoutinesPage";
 import { RulesPage } from "./pages/RulesPage";
 import { ModesPage } from "./pages/ModesPage";
 import { OmerPage } from "./pages/OmerPage";
+import { RemindersPage } from "./pages/RemindersPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { ActivityPage } from "./pages/ActivityPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -18,7 +19,8 @@ const TABS = [
   { id: "calendar", label: "Calendar", el: CalendarPage },
   { id: "routines", label: "Routines", el: RoutinesPage },
   { id: "rules", label: "Default rules", el: RulesPage },
-  { id: "modes", label: "Summer & vacation", el: ModesPage },
+  { id: "modes", label: "Vacation", el: ModesPage },
+  { id: "reminders", label: "Reminders", el: RemindersPage },
   { id: "omer", label: "Omer", el: OmerPage },
   { id: "devices", label: "Devices", el: DevicesPage },
   { id: "activity", label: "Activity", el: ActivityPage },

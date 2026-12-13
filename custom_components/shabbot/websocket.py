@@ -14,8 +14,17 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import voluptuous as vol
 
 from . import links
-from .const import DEFAULT_DEVICE, DEFAULT_OMER, DEFAULT_SETTINGS, DOMAIN, SIGNAL_ACTIVITY, SIGNAL_UPDATE, VERSION
-from .core import gestures, jcal, omer, planner, timeexpr
+from .const import (
+    DEFAULT_DEVICE,
+    DEFAULT_OMER,
+    DEFAULT_REMINDERS,
+    DEFAULT_SETTINGS,
+    DOMAIN,
+    SIGNAL_ACTIVITY,
+    SIGNAL_UPDATE,
+    VERSION,
+)
+from .core import gestures, jcal, omer, planner, reminders, timeexpr
 from .manager import ShabbotManager
 from .omer import announce_time, night_info
 from .store import new_id
@@ -136,6 +145,7 @@ SETTINGS_SCHEMA = vol.Schema({
     vol.Optional("grace_seconds"): vol.All(vol.Coerce(float), vol.Range(min=0, max=60)),
     vol.Optional("storm_max_reverts"): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
     vol.Optional("storm_window_min"): vol.All(vol.Coerce(float), vol.Range(min=1, max=120)),
+    vol.Optional("device_check_min"): vol.All(vol.Coerce(int), vol.Range(min=0, max=120)),
     vol.Optional("notify_service"): vol.Any(None, str),
     vol.Optional("notify_overrides"): bool,
 })
@@ -162,6 +172,32 @@ OMER_SCHEMA = vol.Schema({
     vol.Optional("shabbat_yomtov"): vol.In(["announce", "skip"]),
     vol.Optional("nights"): {vol.Match(r"^\d{4}-\d{2}-\d{2}$"): vol.In(["announce", "skip"])},
 })
+
+
+def _marks(value: Any) -> list[int]:
+    try:
+        return reminders.coerce_marks(value)
+    except (TypeError, ValueError) as err:
+        raise vol.Invalid(str(err)) from err
+
+
+REMINDERS_SCHEMA = vol.Schema({
+    vol.Optional("enabled"): bool,
+    vol.Optional("players"): [str],
+    vol.Optional("voices"): vol.All([OMER_VOICE], vol.Length(max=4)),
+    vol.Optional("pause_s"): vol.All(vol.Coerce(float), vol.Range(min=0, max=120)),
+    vol.Optional("volume"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=100))),
+    vol.Optional("lead_s"): vol.All(vol.Coerce(float), vol.Range(min=0, max=300)),
+    vol.Optional("groups"): {vol.In(reminders.GROUPS): bool},
+    vol.Optional("marks"): {vol.In(reminders.MARK_GROUPS): _marks},
+    vol.Optional("final_min"): vol.All(vol.Coerce(int), vol.Range(min=1, max=180)),
+    vol.Optional("templates"): {vol.In(reminders.TEMPLATE_KINDS): vol.All(str, vol.Length(max=400))},
+})
+
+
+def _reminders_cfg(m: ShabbotManager, raw: dict | None) -> dict:
+    """The saved reminders config with a (validated) draft from the panel laid over it."""
+    return {**copy.deepcopy(m.config["reminders"]), **REMINDERS_SCHEMA(dict(raw or {}))}
 
 
 def _omer_cfg(m: ShabbotManager, raw: dict | None, lenient_time: bool = False) -> dict:
@@ -224,6 +260,8 @@ async def ws_config(hass, connection, msg) -> None:
             "default_device": DEFAULT_DEVICE,
             "default_settings": DEFAULT_SETTINGS,
             "default_omer": DEFAULT_OMER,
+            "default_reminders": DEFAULT_REMINDERS,
+            "reminder_templates": reminders.DEFAULT_TEMPLATES,
             "location": m.status()["location"],
             "is_admin": connection.user.is_admin,
         },
@@ -328,7 +366,8 @@ async def ws_export(hass, connection, msg) -> None:
     settings = {k: v for k, v in c["settings"].items() if k not in ("latitude", "longitude", "notify_service")}
     connection.send_result(msg["id"], {"shabbot_export": 1, "version": VERSION, "settings": settings,
                                        "routines": c["routines"], "rules": c["rules"], "modes": c["modes"],
-                                       "devices": c["devices"], "omer": c["omer"]})
+                                       "devices": c["devices"], "omer": c["omer"],
+                                       "reminders": c["reminders"]})
 
 
 def _check_routine(m: ShabbotManager, part: str, actions: list[dict]) -> list[planner.ActionCheck]:
@@ -695,6 +734,7 @@ async def ws_import(hass, connection, msg) -> None:
     devices = {e: DEVICE_SCHEMA(d) for e, d in (data.get("devices") or {}).items()}
     settings = SETTINGS_SCHEMA({k: v for k, v in (data.get("settings") or {}).items() if k in SETTINGS_SCHEMA.schema})
     omer_cfg = OMER_SCHEMA(data["omer"]) if data.get("omer") else None
+    reminders_cfg = REMINDERS_SCHEMA(data["reminders"]) if data.get("reminders") else None
     c = m.config
     if msg["replace"]:
         c["routines"], c["rules"], c["modes"], c["devices"] = routines, rules, modes, devices
@@ -708,6 +748,8 @@ async def ws_import(hass, connection, msg) -> None:
     c["settings"].update({k: v for k, v in settings.items() if k not in ("dry_run",)})
     if omer_cfg:
         c["omer"] = {**(DEFAULT_OMER if msg["replace"] else c["omer"]), **omer_cfg}
+    if reminders_cfg:
+        c["reminders"] = {**(DEFAULT_REMINDERS if msg["replace"] else c["reminders"]), **reminders_cfg}
     m.log("settings", f"Imported {len(routines)} routines, {len(rules)} rules, {len(modes)} modes")
     m.config_changed()
     connection.send_result(msg["id"])
@@ -804,6 +846,51 @@ async def ws_learn(hass, connection, msg) -> None:
 
 
 @callback
+# ---------------------------------------------------------------- spoken reminders
+
+
+def _upcoming(m: ShabbotManager, cfg: dict) -> list[dict]:
+    return [{**r.as_dict(), "fire_at": m.reminders.fire_at(r, cfg).isoformat()} for r in m.reminders.upcoming(cfg)]
+
+
+@websocket_api.websocket_command({vol.Required("type"): "shabbot/reminders/upcoming",
+                                  vol.Optional("reminders"): dict})
+@websocket_api.async_response
+@_ready
+async def ws_reminders_upcoming(hass, connection, msg) -> None:
+    """What will be said over the next ten days, with the draft settings if given."""
+    m = _mgr(hass)
+    connection.send_result(msg["id"], {"reminders": _upcoming(m, _reminders_cfg(m, msg.get("reminders")))})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "shabbot/reminders/save", vol.Required("reminders"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_ready
+async def ws_reminders_save(hass, connection, msg) -> None:
+    m = _mgr(hass)
+    cfg = _reminders_cfg(m, msg["reminders"])
+    cfg["voices"] = cfg["voices"] or [dict(DEFAULT_REMINDERS["voices"][0])]
+    if cfg["enabled"] and (not cfg["players"] or not any(v["engine_id"] for v in cfg["voices"])):
+        raise vol.Invalid("Choose at least one speaker and a text-to-speech engine before turning reminders on")
+    m.config["reminders"] = cfg
+    m.config_changed(reconcile=False)
+    connection.send_result(msg["id"], cfg)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "shabbot/reminders/test", vol.Required("text"): str,
+                                  vol.Optional("reminders"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_ready
+async def ws_reminders_test(hass, connection, msg) -> None:
+    """Say one sentence now (even in dry run), with the draft speakers and voice if given."""
+    m = _mgr(hass)
+    cfg = _reminders_cfg(m, msg.get("reminders"))
+    hass.async_create_task(m.reminders.async_test(msg["text"], cfg))
+    connection.send_result(msg["id"], {"text": msg["text"]})
+
+
 def async_setup_websocket(hass: HomeAssistant) -> None:
     for handler in (
         ws_config, ws_plan, ws_timeline, ws_preview, ws_status, ws_activity, ws_subscribe, ws_export, ws_routine_check,
@@ -812,5 +899,6 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_simulate_apply, ws_simulate_stop, ws_rules_save, ws_modes_save, ws_device_save, ws_device_delete,
         ws_zwave_preset, ws_settings_save, ws_assignment_set, ws_override_start, ws_override_end, ws_resume,
         ws_import, ws_learn, ws_omer_season, ws_omer_preview, ws_omer_save, ws_omer_test,
+        ws_reminders_upcoming, ws_reminders_save, ws_reminders_test,
     ):
         websocket_api.async_register_command(hass, handler)

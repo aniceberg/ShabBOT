@@ -1,4 +1,4 @@
-"""Mode select: Normal, or one of the configured Summer/Vacation modes."""
+"""Mode select: Normal, or one of the configured vacation modes."""
 
 from __future__ import annotations
 

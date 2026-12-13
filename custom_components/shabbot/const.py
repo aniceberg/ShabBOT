@@ -42,6 +42,7 @@ DEFAULT_SETTINGS: Final = {
     "grace_seconds": 4,
     "storm_max_reverts": 5,
     "storm_window_min": 10,
+    "device_check_min": 10,  # ask protected devices for their real state this often (0 = never)
     "notify_service": "",
     "notify_overrides": True,
 }
@@ -76,6 +77,20 @@ STARTER_RULES: Final = [
     ("Yom Tov night", "night", {"day_type": "yomtov_only"}, "yt_night"),
     ("Lunch", "day", {}, "day_standard"),
 ]
+
+# Spoken reminders before and after Shabbat and Yom Tov (see core/reminders.py). Off until set up.
+DEFAULT_REMINDERS: Final = {
+    "enabled": False,
+    "players": [],
+    "voices": [{"engine_id": "", "language": None, "voice": None}],  # spoken one after another
+    "pause_s": 10,
+    "volume": None,  # 0–100, set on the speakers first; None = leave as is
+    "lead_s": 0,  # start this many seconds early so speaker buffering lands on the moment
+    "groups": {},  # reminder kind -> on/off; a missing kind is on
+    "marks": {},  # candle | shkia | next_meal -> minutes before; missing = 60, 30, 15, 5
+    "final_min": 1,  # the stop-melacha warning, minutes before shkia
+    "templates": {},  # kind -> wording; missing = the default sentence, blank = don't say it
+}
 
 # Sefirat Haomer reminder (see core/omer.py). Off until the user sets it up.
 DEFAULT_OMER: Final = {

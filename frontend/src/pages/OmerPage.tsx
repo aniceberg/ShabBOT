@@ -263,7 +263,7 @@ export function OmerPage() {
 const defaultFor = (n: OmerNight, cfg: OmerConfig) => !((n.shabbat || n.holiday) && cfg.shabbat_yomtov === "skip");
 
 /** One or more TTS engines/voices; with two or more the announcement is repeated in each voice. */
-function VoicesEditor({ voices, lang, onChange }: { voices: OmerVoice[]; lang: "he" | "en"; onChange: (v: OmerVoice[]) => void }) {
+export function VoicesEditor({ voices, lang, onChange }: { voices: OmerVoice[]; lang: "he" | "en"; onChange: (v: OmerVoice[]) => void }) {
   const engines = useEngines();
   const matches = lang === "he" ? isHebrew : isEnglish;
   const usable = (engines.data ?? []).filter((p) => (p.supported_languages ?? []).some(matches));

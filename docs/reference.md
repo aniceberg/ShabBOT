@@ -31,7 +31,7 @@ Available zmanim: `alot`, `sunrise`, `chatzot`, `mincha_gedola`, `plag`, `candle
 
 **Which routine runs** (most specific first):
 1. A choice made for that date on the calendar (a different routine, or *Skip this meal*).
-2. An active Summer/Vacation mode.
+2. An active vacation mode.
 3. The default rule with the most matching conditions (kind of day, holiday, day number, weekday); ties go to the rule higher in the list.
 
 ## Overrides

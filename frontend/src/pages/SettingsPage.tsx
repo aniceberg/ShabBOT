@@ -130,6 +130,13 @@ export function SettingsPage() {
           <Field label="…within (minutes)">
             <input className="sb-input" type="number" min={1} value={draft.storm_window_min} onChange={num("storm_window_min")} />
           </Field>
+          <Field label="Check devices' real state" hint="Asks each protected device whether it's on or off, to catch switches that don't report presses at the wall. Skips devices with an override running.">
+            <select className="sb-select" value={draft.device_check_min ?? 10}
+              onChange={(e) => set("device_check_min", Number(e.target.value))}>
+              <option value={0}>Never</option>
+              {[5, 10, 15, 30, 60].map((m) => <option key={m} value={m}>Every {m} minutes</option>)}
+            </select>
+          </Field>
           <Field label="Notify" hint="Sends a notification on overrides and when ShabBOT gives up on a device.">
             <select className="sb-select" value={draft.notify_service} onChange={(e) => set("notify_service", e.target.value)}>
               <option value="">No notifications</option>

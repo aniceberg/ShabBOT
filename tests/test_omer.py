@@ -20,7 +20,7 @@ from pytest_homeassistant_custom_component.common import (
 from custom_components.shabbot.const import DOMAIN
 from custom_components.shabbot.core import omer
 from custom_components.shabbot.manager import ShabbotManager
-from custom_components.shabbot.omer import tts_call
+from custom_components.shabbot.speech import tts_call
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TZ = ZoneInfo("America/New_York")

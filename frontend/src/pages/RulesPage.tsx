@@ -48,7 +48,7 @@ export function RulesPage() {
           <h3 className="sb-section-title">Default rules</h3>
           <p className="sb-hint">
             For each meal, ShabBOT uses the most specific matching rule (the one with the most conditions). Ties go to the
-            rule higher in the list; drag the ⋮⋮ handle to reorder. A one-time choice on the calendar, or an active Summer/Vacation mode, takes priority over these.
+            rule higher in the list; drag the ⋮⋮ handle to reorder. A one-time choice on the calendar, or an active vacation mode, takes priority over these.
           </p>
         </div>
         <div className="sb-scroll-x">

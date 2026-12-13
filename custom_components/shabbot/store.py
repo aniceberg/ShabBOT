@@ -15,6 +15,7 @@ from .const import (
     ACTIVITY_MAX,
     DEFAULT_DEVICE,
     DEFAULT_OMER,
+    DEFAULT_REMINDERS,
     DEFAULT_SETTINGS,
     STARTER_ROUTINES,
     STARTER_RULES,
@@ -45,6 +46,7 @@ def starter_config(settings: dict[str, Any] | None = None) -> dict[str, Any]:
         "assignments": {},
         "devices": {},
         "omer": copy.deepcopy(DEFAULT_OMER),
+        "reminders": copy.deepcopy(DEFAULT_REMINDERS),
     }
 
 
@@ -73,6 +75,7 @@ class ShabbotStore:
             for key, empty in (("routines", {}), ("rules", []), ("modes", []), ("assignments", {}), ("devices", {})):
                 self.config.setdefault(key, empty)
             self.config["omer"] = {**copy.deepcopy(DEFAULT_OMER), **(self.config.get("omer") or {})}
+            self.config["reminders"] = {**copy.deepcopy(DEFAULT_REMINDERS), **(self.config.get("reminders") or {})}
         activity = await self._activity_store.async_load()
         self.activity = (activity or {}).get("entries", [])
 

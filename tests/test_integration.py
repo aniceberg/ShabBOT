@@ -487,3 +487,124 @@ async def test_conflicts_api_reports_linked_rows(hass: HomeAssistant, manager: S
     (c,) = (await client.receive_json())["result"]
     side = c["a"] if c["a"]["routine_id"] == "fri_standard" else c["b"]
     assert side["row"] == 1 and side["action_id"] == "__row1"
+
+
+async def _silent_zwave_switch(hass: HomeAssistant, manager: ShabbotManager) -> list[dict]:
+    """Make bedroom behave like an HS-WS100+ shown as a light: a press at the wall turns it on, but HA only
+    hears a Central Scene event. A zwave_js.refresh_value call reads the real state. Returns the calls made."""
+    entry = MockConfigEntry(domain="zwave_js")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("zwave_js", "53")})
+    reg = er.async_get(hass)
+    reg.async_update_entity("input_boolean.bedroom", device_id=device.id)  # the switch_as_x light
+    reg.async_get_or_create("switch", "zwave_js", "53-37-0-currentValue", config_entry=entry,
+                            device_id=device.id, suggested_object_id="girls_light")
+    calls: list[dict] = []
+    real_state = {"on": False}
+
+    async def refresh_value(call) -> None:
+        calls.append(dict(call.data))
+        if real_state["on"]:
+            await hass.services.async_call("input_boolean", "turn_on", {"entity_id": "input_boolean.bedroom"},
+                                           context=Context())
+
+    hass.services.async_register("zwave_js", "refresh_value", refresh_value)
+    manager.real_state = real_state  # type: ignore[attr-defined]
+    manager.zwave_device_id = device.id  # type: ignore[attr-defined]
+    manager.config_changed(reconcile=False)
+    await hass.async_block_till_done()
+    return calls
+
+
+def _press(hass: HomeAssistant, device_id: str, scene: str = "001", value: str = "KeyPressed") -> None:
+    hass.bus.async_fire("zwave_js_value_notification", {
+        "device_id": device_id, "node_id": 53, "command_class": 91, "property_key": scene, "value": value})
+
+
+async def test_press_on_silent_switch_is_read_back_and_reverted(
+        hass: HomeAssistant, manager: ShabbotManager, freezer: FrozenDateTimeFactory) -> None:
+    calls = await _silent_zwave_switch(hass, manager)
+    block, _ = _block_times(manager)
+    await _advance(hass, freezer, block.start + timedelta(minutes=5))
+    manager.real_state["on"] = True  # someone presses the paddle up; HA still shows off
+    for value in ("KeyHeldDown", "KeyReleased", "KeyPressed"):
+        _press(hass, manager.zwave_device_id, value=value)
+        await _advance(hass, freezer, timedelta(seconds=0.5))
+    assert calls == []  # waits until the presses stop
+    await _advance(hass, freezer, timedelta(seconds=2))
+    assert calls == [{"entity_id": ["switch.girls_light"]}]  # one read, of the Z-Wave entity only
+    assert _state(hass, "bedroom") == "on"
+    await _advance(hass, freezer, timedelta(seconds=5))
+    assert _state(hass, "bedroom") == "off"
+    assert manager.store.activity[-1]["kind"] == "revert"
+
+
+async def test_press_outside_protection_is_not_read(
+        hass: HomeAssistant, manager: ShabbotManager, freezer: FrozenDateTimeFactory) -> None:
+    calls = await _silent_zwave_switch(hass, manager)
+    _press(hass, manager.zwave_device_id)  # Friday afternoon, before Shabbat
+    await _advance(hass, freezer, timedelta(seconds=5))
+    _press(hass, "some-other-device")
+    block, _ = _block_times(manager)
+    await _advance(hass, freezer, block.start + timedelta(minutes=5))
+    _press(hass, "some-other-device")  # a device ShabBOT doesn't manage
+    await _advance(hass, freezer, timedelta(seconds=5))
+    assert calls == []
+
+
+async def _device_check_setup(hass: HomeAssistant, manager: ShabbotManager) -> dict[str, list]:
+    """A Z-Wave switch shown as a light (switch_as_x) kept off by the baseline, plus fake read services."""
+    zw = MockConfigEntry(domain="zwave_js")
+    zw.add_to_hass(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("switch", "zwave_js", "53-37-0-currentValue", config_entry=zw,
+                            suggested_object_id="girls_light")
+    wrap = MockConfigEntry(domain="switch_as_x", options={"entity_id": "switch.girls_light", "target_domain": "light"})
+    wrap.add_to_hass(hass)
+    reg.async_get_or_create("light", "switch_as_x", wrap.entry_id, config_entry=wrap,
+                            suggested_object_id="girls_room")
+    hass.states.async_set("light.girls_room", "off")
+    manager.config["routines"]["baseline"]["actions"].append(
+        _action("b3", "light.girls_room", "block_start", "block_end", state="off"))
+    calls: dict[str, list] = {"refresh_value": [], "update_entity": []}
+
+    async def record(call) -> None:
+        calls[call.service].append(sorted(call.data["entity_id"]))
+
+    hass.services.async_register("zwave_js", "refresh_value", record)
+    hass.services.async_register("homeassistant", "update_entity", record)
+    manager.config_changed(reconcile=False)
+    await hass.async_block_till_done()
+    return calls
+
+
+async def test_device_check_asks_protected_devices(
+        hass: HomeAssistant, manager: ShabbotManager, freezer: FrozenDateTimeFactory) -> None:
+    calls = await _device_check_setup(hass, manager)
+    await _advance(hass, freezer, timedelta(minutes=10))  # Friday afternoon: nothing is protected yet
+    assert calls == {"refresh_value": [], "update_entity": []}
+    block, _ = _block_times(manager)
+    await _advance(hass, freezer, block.start + timedelta(minutes=1))
+    manager.start_override(["input_boolean.chandelier"])  # someone is using the chandelier
+    await _advance(hass, freezer, timedelta(minutes=10))
+    # The light is read through the Z-Wave switch it wraps; the chandelier is skipped while overridden.
+    assert calls["refresh_value"][-1] == ["switch.girls_light"]
+    assert calls["update_entity"][-1] == ["input_boolean.bedroom"]
+
+
+async def test_device_check_interval_setting(
+        hass: HomeAssistant, manager: ShabbotManager, freezer: FrozenDateTimeFactory) -> None:
+    calls = await _device_check_setup(hass, manager)
+    manager.settings["device_check_min"] = 30
+    manager.config_changed(reconcile=False)
+    block, _ = _block_times(manager)
+    await _advance(hass, freezer, block.start + timedelta(minutes=1))
+    calls["refresh_value"].clear()
+    await _advance(hass, freezer, timedelta(minutes=20))
+    assert calls["refresh_value"] == []
+    await _advance(hass, freezer, timedelta(minutes=11))
+    assert len(calls["refresh_value"]) == 1
+    manager.settings["device_check_min"] = 0  # Never
+    manager.config_changed(reconcile=False)
+    await _advance(hass, freezer, timedelta(minutes=120))
+    assert len(calls["refresh_value"]) == 1
