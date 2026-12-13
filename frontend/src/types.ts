@@ -104,6 +104,7 @@ export interface Settings {
   storm_max_reverts: number;
   storm_window_min: number;
   device_check_min: number;
+  google_home_resume?: boolean;
   notify_service: string;
   notify_overrides: boolean;
 }

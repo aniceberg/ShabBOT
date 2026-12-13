@@ -160,3 +160,56 @@ async def test_can_speak(hass: HomeAssistant, manager: ShabbotManager) -> None:
     assert not speech.can_speak(manager, {"players": [echo, cast], "voices": []})
     assert speech.can_speak(manager, {"players": [echo, cast], "voices": VOICE})
     assert not speech.can_speak(manager, {"players": [], "voices": VOICE})
+
+
+async def test_google_home_resume_takes_the_cast_speakers(hass: HomeAssistant, manager: ShabbotManager,
+                                                          calls) -> None:
+    async def record(call: ServiceCall) -> None:
+        calls.append((f"{call.domain}.{call.service}", dict(call.data)))
+
+    hass.services.async_register("script", "google_home_resume", record)
+    manager.settings["google_home_resume"] = True
+    cast = _player(hass, "cast", "kitchen", "playing", volume_level=0.3, is_volume_muted=True)
+    other = _player(hass, "unifiprotect", "doorbell", "idle", volume_level=1.0, is_volume_muted=False)
+    voices = [{"engine_id": "tts.hila", "language": "he-IL", "voice": None}, VOICE[0]]
+    cfg = {"players": [cast, other], "voices": voices, "volume": 60, "pause_s": 0}
+    assert await speech.async_speak(manager, cfg, "Omer tonight", "Omer", "omer")
+    by_name = {}
+    for name, data in calls:
+        by_name.setdefault(name, []).append(data)
+    # Our volume change only touches the other speaker, and only it gets its volume back from us.
+    assert by_name["media_player.volume_set"] == [{"entity_id": [other], "volume_level": 0.6},
+                                                  {"entity_id": other, "volume_level": 1.0}]
+    # We still unmute the Cast speaker first and mute it again afterwards.
+    assert by_name["media_player.volume_mute"] == [{"entity_id": [cast], "is_volume_muted": False},
+                                                   {"entity_id": cast, "is_volume_muted": True}]
+    # The script gets both voices, the first one waiting for the second, with its volume.
+    assert by_name["script.google_home_resume"] == [{"action": [
+        {"action": "tts.speak", "target": {"entity_id": "tts.hila"}, "extra": {"volume": 0.6, "wait": True},
+         "data": {"media_player_entity_id": [cast], "message": "Omer tonight", "cache": True, "language": "he-IL"}},
+        {"action": "tts.speak", "target": {"entity_id": "tts.cloud"}, "extra": {"volume": 0.6},
+         "data": {"media_player_entity_id": [cast], "message": "oh-mer tonight", "cache": True,
+                  "language": "en-US"}},
+    ]}]
+    # The other speaker is spoken to directly.
+    assert [d["media_player_entity_id"] for d in by_name["tts.speak"]] == [[other], [other]]
+
+
+async def test_without_the_script_cast_is_spoken_to_directly(hass: HomeAssistant, manager: ShabbotManager,
+                                                             calls) -> None:
+    cast = _player(hass, "cast", "kitchen", "idle", volume_level=0.3, is_volume_muted=False)
+    assert speech.resume_players(manager, [cast]) == []
+    assert await speech.async_speak(manager, {"players": [cast], "voices": VOICE, "volume": None}, "Hi", "x", "x")
+    assert [c[0] for c in calls] == ["tts.speak"]
+
+
+async def test_google_home_resume_is_off_by_default(hass: HomeAssistant, manager: ShabbotManager, calls) -> None:
+    async def record(call: ServiceCall) -> None:
+        calls.append((f"{call.domain}.{call.service}", dict(call.data)))
+
+    hass.services.async_register("script", "google_home_resume", record)
+    cast = _player(hass, "cast", "kitchen", "idle", volume_level=0.3, is_volume_muted=False)
+    assert manager.settings.get("google_home_resume") is False
+    assert speech.resume_players(manager, [cast]) == []
+    assert await speech.async_speak(manager, {"players": [cast], "voices": VOICE, "volume": None}, "Hi", "x", "x")
+    assert [c[0] for c in calls] == ["tts.speak"]

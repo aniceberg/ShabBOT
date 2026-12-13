@@ -13,6 +13,7 @@ export function SettingsPage() {
   const [notice, setNotice] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const notifiers = useHassSelector((h) => Object.keys(h.services.notify ?? {}).sort(), shallowEqual);
+  const hasResume = useHassSelector((h) => Boolean(h.services.script?.google_home_resume));
 
   if (!data || !draft) return <Loading />;
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setDraft({ ...draft, [k]: v });
@@ -147,6 +148,18 @@ export function SettingsPage() {
         {draft.notify_service && (
           <Check checked={draft.notify_overrides} onChange={(v) => set("notify_overrides", v)}>Also notify when an override starts</Check>
         )}
+      </div>
+
+      <div className="sb-card sb-card-pad sb-stack">
+        <h3 className="sb-section-title">Speakers</h3>
+        <Check checked={Boolean(draft.google_home_resume)} disabled={!hasResume && !draft.google_home_resume}
+          onChange={(v) => set("google_home_resume", v)}>Resume music on Google speakers after an announcement</Check>
+        <p className="sb-hint">
+          Hands reminders and the Omer on Google speakers to the{" "}
+          <a href="https://github.com/TheFes/Google-Home-Resume" target="_blank" rel="noreferrer">Google Home Resume</a>{" "}
+          script, which brings back Spotify, radio and YouTube Music once ShabBOT is done speaking.{" "}
+          {hasResume ? "It's installed." : "It isn't installed in this Home Assistant, so this can't be turned on yet."}
+        </p>
       </div>
 
       <SaveBar dirty={dirty} saving={saving} error={error} onSave={save} onReset={reset} />

@@ -8,8 +8,11 @@ what it changed:
 - Alexa (Alexa Media Player): Echo speakers can't play Home Assistant's text-to-speech audio, so the
   sentence goes through `notify.alexa_media` as an announcement, in Alexa's own voice. Alexa resumes
   its music itself; ShabBOT puts back the volume and mute.
-- Google Cast and everything else: the volume and mute are put back. A Cast speaker that was playing
-  music doesn't resume it.
+- Google Cast: when the "Resume music on Google speakers" setting is on and TheFes's Google Home Resume
+  script (script.google_home_resume) is installed, the announcement is handed to it. It saves what the speaker was playing, sets the announcement volume,
+  waits for the speech to end and resumes the music. Without it, the volume and mute are put back but
+  music doesn't resume. https://github.com/TheFes/Google-Home-Resume
+- Everything else: the volume and mute are put back.
 
 Text for a voice that isn't Hebrew (and for Alexa) goes through the pronunciation list first.
 """
@@ -33,6 +36,8 @@ _LOGGER = logging.getLogger(__name__)
 SERVICE_TIMEOUT = 60
 SONOS = "sonos"
 ALEXA = "alexa_media"
+CAST = "cast"
+RESUME_SCRIPT = "google_home_resume"
 
 
 def tts_call(voice: dict[str, Any], players: list[str], text: str) -> tuple[str, str, dict[str, Any]]:
@@ -100,12 +105,16 @@ async def _call(m: ShabbotManager, domain: str, service: str, data: dict[str, An
     return True
 
 
-async def prepare(m: ShabbotManager, players: list[str], volume: int | None) -> list[Saved]:
-    """Save what we're about to change, then unmute and set the announcement volume."""
+async def prepare(m: ShabbotManager, players: list[str], volume: int | None,
+                  own_volume: list[str] | None = None) -> list[Saved]:
+    """Save what we're about to change, then unmute and set the announcement volume.
+
+    Players in `own_volume` (handed to Google Home Resume) get their volume set and put back by that script.
+    """
     saved = []
     for entity_id in players:
         vol, muted = _current(m, entity_id)
-        saved.append(Saved(entity_id, _platform(m, entity_id), vol, muted))
+        saved.append(Saved(entity_id, _platform(m, entity_id), None if entity_id in (own_volume or ()) else vol, muted))
     # Sonos announces over the music by itself, so a snapshot is only needed when we change volume or mute.
     sonos = [s for s in saved if s.platform == SONOS and (volume is not None or s.muted)]
     if sonos and await _call(m, SONOS, "snapshot", {"entity_id": [s.entity_id for s in sonos], "with_group": True},
@@ -116,11 +125,40 @@ async def prepare(m: ShabbotManager, players: list[str], volume: int | None) -> 
     if muted:
         await _call(m, "media_player", "volume_mute", {"entity_id": muted, "is_volume_muted": False},
                     "unmute the speakers")
-    if volume is not None:
-        await _call(m, "media_player", "volume_set",
-                    {"entity_id": players, "volume_level": round(max(0, min(100, volume)) / 100, 2)},
+    ours = [p for p in players if p not in (own_volume or ())]
+    if volume is not None and ours:
+        await _call(m, "media_player", "volume_set", {"entity_id": ours, "volume_level": _level(volume)},
                     "set the announcement volume")
     return saved
+
+
+def _level(volume: int) -> float:
+    return round(max(0, min(100, volume)) / 100, 2)
+
+
+def resume_players(m: ShabbotManager, players: list[str]) -> list[str]:
+    """The Google speakers Google Home Resume will look after, if it's turned on and installed."""
+    if not m.settings.get("google_home_resume") or not m.hass.services.has_service("script", RESUME_SCRIPT):
+        return []
+    return [p for p in players if _platform(m, p) == CAST]
+
+
+def resume_call(calls: list[tuple[str, str, dict[str, Any]]], volume: int | None) -> dict[str, Any]:
+    """The data for script.google_home_resume: our speech calls as its actions, one after another."""
+    actions = []
+    for i, (domain, service, data) in enumerate(calls):
+        data = dict(data)
+        item: dict[str, Any] = {"action": f"{domain}.{service}", "target": {"entity_id": data.pop("entity_id")},
+                                "data": data}
+        extra: dict[str, Any] = {}
+        if volume is not None:
+            extra["volume"] = _level(volume)
+        if i < len(calls) - 1:
+            extra["wait"] = True  # finish this voice before the next one starts
+        if extra:
+            item["extra"] = extra
+        actions.append(item)
+    return {"action": actions}
 
 
 async def restore(m: ShabbotManager, saved: list[Saved], volume_changed: bool) -> None:
@@ -165,22 +203,35 @@ async def async_speak(m: ShabbotManager, cfg: dict[str, Any], text: str, label: 
     words = pronounce.merged(m.config.get("pronunciations"))
     pause = float(cfg.get("pause_s") or 0)
     volume = cfg.get("volume")
-    saved = await prepare(m, players, volume)
+    resume = resume_players(m, others)
+    plain = [p for p in others if p not in resume]
+    saved = await prepare(m, players, volume, resume)
+    sentences = [text if pronounce.is_hebrew_voice(v.get("language")) else pronounce.respell(text, words)
+                 for v in voices]
     spoken = 0.0
+
+    async def speak_plain() -> None:
+        nonlocal spoken
+        for i, (voice, said) in enumerate(zip(voices, sentences, strict=True)):
+            if i:
+                await asyncio.sleep(pause)
+            domain, service, data = tts_call(voice, plain, said)
+            await m.hass.services.async_call(domain, service, data, blocking=True)
+            spoken = speaking_seconds(said)
+
+    async def speak_resume() -> None:
+        # Blocks until the speech has ended and the music is back.
+        data = resume_call([tts_call(v, resume, said) for v, said in zip(voices, sentences, strict=True)], volume)
+        await m.hass.services.async_call("script", RESUME_SCRIPT, data, blocking=True)
+
     try:
-        async with asyncio.timeout(SERVICE_TIMEOUT * 2 + len(voices) * pause):
+        async with asyncio.timeout(SERVICE_TIMEOUT * 3 + len(voices) * pause):
             if alexa:
                 said = pronounce.respell(text, words)
                 await m.hass.services.async_call("notify", ALEXA, {
                     "message": said, "target": alexa, "data": {"type": "announce"}}, blocking=True)
                 spoken = speaking_seconds(said) + 2  # Alexa's chime comes first
-            for i, voice in enumerate(voices if others else []):
-                if i:
-                    await asyncio.sleep(pause)
-                said = text if pronounce.is_hebrew_voice(voice.get("language")) else pronounce.respell(text, words)
-                domain, service, data = tts_call(voice, others, said)
-                await m.hass.services.async_call(domain, service, data, blocking=True)
-                spoken = speaking_seconds(said)
+            await asyncio.gather(*([speak_plain()] if plain else []), *([speak_resume()] if resume else []))
         if any(s.snapshot or s.muted or (volume is not None and s.volume is not None) for s in saved):
             await asyncio.sleep(spoken)  # let the sentence finish before turning the volume back
     except Exception as err:  # noqa: BLE001 - a speaker failure must not stop the engine

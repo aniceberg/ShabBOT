@@ -146,6 +146,7 @@ SETTINGS_SCHEMA = vol.Schema({
     vol.Optional("storm_max_reverts"): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
     vol.Optional("storm_window_min"): vol.All(vol.Coerce(float), vol.Range(min=1, max=120)),
     vol.Optional("device_check_min"): vol.All(vol.Coerce(int), vol.Range(min=0, max=120)),
+    vol.Optional("google_home_resume"): bool,
     vol.Optional("notify_service"): vol.Any(None, str),
     vol.Optional("notify_overrides"): bool,
 })

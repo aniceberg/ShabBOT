@@ -43,6 +43,7 @@ DEFAULT_SETTINGS: Final = {
     "storm_max_reverts": 5,
     "storm_window_min": 10,
     "device_check_min": 10,  # ask protected devices for their real state this often (0 = never)
+    "google_home_resume": False,  # hand Google speakers to TheFes's Google Home Resume script, if installed
     "notify_service": "",
     "notify_overrides": True,
 }
