@@ -13,7 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import voluptuous as vol
 
-from . import links
+from . import links, speech
 from .const import (
     DEFAULT_DEVICE,
     DEFAULT_OMER,
@@ -24,7 +24,7 @@ from .const import (
     SIGNAL_UPDATE,
     VERSION,
 )
-from .core import gestures, jcal, omer, planner, reminders, timeexpr
+from .core import gestures, jcal, omer, planner, pronounce, reminders, timeexpr
 from .manager import ShabbotManager
 from .omer import announce_time, night_info
 from .store import new_id
@@ -195,6 +195,13 @@ REMINDERS_SCHEMA = vol.Schema({
 })
 
 
+def _pronunciations(value: Any) -> dict[str, str]:
+    try:
+        return pronounce.coerce_rows(value)
+    except ValueError as err:
+        raise vol.Invalid(str(err)) from err
+
+
 def _reminders_cfg(m: ShabbotManager, raw: dict | None) -> dict:
     """The saved reminders config with a (validated) draft from the panel laid over it."""
     return {**copy.deepcopy(m.config["reminders"]), **REMINDERS_SCHEMA(dict(raw or {}))}
@@ -262,6 +269,7 @@ async def ws_config(hass, connection, msg) -> None:
             "default_omer": DEFAULT_OMER,
             "default_reminders": DEFAULT_REMINDERS,
             "reminder_templates": reminders.DEFAULT_TEMPLATES,
+            "default_pronunciations": pronounce.DEFAULT_PRONUNCIATIONS,
             "location": m.status()["location"],
             "is_admin": connection.user.is_admin,
         },
@@ -367,7 +375,7 @@ async def ws_export(hass, connection, msg) -> None:
     connection.send_result(msg["id"], {"shabbot_export": 1, "version": VERSION, "settings": settings,
                                        "routines": c["routines"], "rules": c["rules"], "modes": c["modes"],
                                        "devices": c["devices"], "omer": c["omer"],
-                                       "reminders": c["reminders"]})
+                                       "reminders": c["reminders"], "pronunciations": c["pronunciations"]})
 
 
 def _check_routine(m: ShabbotManager, part: str, actions: list[dict]) -> list[planner.ActionCheck]:
@@ -735,6 +743,7 @@ async def ws_import(hass, connection, msg) -> None:
     settings = SETTINGS_SCHEMA({k: v for k, v in (data.get("settings") or {}).items() if k in SETTINGS_SCHEMA.schema})
     omer_cfg = OMER_SCHEMA(data["omer"]) if data.get("omer") else None
     reminders_cfg = REMINDERS_SCHEMA(data["reminders"]) if data.get("reminders") else None
+    words = _pronunciations(data.get("pronunciations"))
     c = m.config
     if msg["replace"]:
         c["routines"], c["rules"], c["modes"], c["devices"] = routines, rules, modes, devices
@@ -750,6 +759,7 @@ async def ws_import(hass, connection, msg) -> None:
         c["omer"] = {**(DEFAULT_OMER if msg["replace"] else c["omer"]), **omer_cfg}
     if reminders_cfg:
         c["reminders"] = {**(DEFAULT_REMINDERS if msg["replace"] else c["reminders"]), **reminders_cfg}
+    c["pronunciations"] = words if msg["replace"] else {**c["pronunciations"], **words}
     m.log("settings", f"Imported {len(routines)} routines, {len(rules)} rules, {len(modes)} modes")
     m.config_changed()
     connection.send_result(msg["id"])
@@ -795,7 +805,7 @@ async def ws_omer_save(hass, connection, msg) -> None:
     m = _mgr(hass)
     cfg = _omer_cfg(m, msg["omer"])
     cfg["voices"] = cfg["voices"] or [dict(DEFAULT_OMER["voices"][0])]
-    if cfg["enabled"] and (not cfg["players"] or not any(v["engine_id"] for v in cfg["voices"])):
+    if cfg["enabled"] and not speech.can_speak(m, cfg):
         raise vol.Invalid("Choose at least one speaker and a text-to-speech engine before turning the reminder on")
     # Per-night choices for past seasons only take up space.
     cutoff = (m.now().date() - timedelta(days=60)).isoformat()
@@ -871,7 +881,7 @@ async def ws_reminders_save(hass, connection, msg) -> None:
     m = _mgr(hass)
     cfg = _reminders_cfg(m, msg["reminders"])
     cfg["voices"] = cfg["voices"] or [dict(DEFAULT_REMINDERS["voices"][0])]
-    if cfg["enabled"] and (not cfg["players"] or not any(v["engine_id"] for v in cfg["voices"])):
+    if cfg["enabled"] and not speech.can_speak(m, cfg):
         raise vol.Invalid("Choose at least one speaker and a text-to-speech engine before turning reminders on")
     m.config["reminders"] = cfg
     m.config_changed(reconcile=False)
@@ -891,6 +901,28 @@ async def ws_reminders_test(hass, connection, msg) -> None:
     connection.send_result(msg["id"], {"text": msg["text"]})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "shabbot/pronunciations/save", vol.Required("rows"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_ready
+async def ws_pronunciations_save(hass, connection, msg) -> None:
+    m = _mgr(hass)
+    m.config["pronunciations"] = _pronunciations(msg["rows"])
+    m.config_changed(reconcile=False)
+    connection.send_result(msg["id"], m.config["pronunciations"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "shabbot/pronunciations/preview", vol.Required("text"): str,
+                                  vol.Optional("rows"): dict})
+@websocket_api.async_response
+@_ready
+async def ws_pronunciations_preview(hass, connection, msg) -> None:
+    """How an English voice will be sent `text`, with the draft rows if given."""
+    m = _mgr(hass)
+    rows = _pronunciations(msg["rows"]) if "rows" in msg else m.config["pronunciations"]
+    connection.send_result(msg["id"], {"spoken": pronounce.respell(msg["text"], pronounce.merged(rows))})
+
+
 def async_setup_websocket(hass: HomeAssistant) -> None:
     for handler in (
         ws_config, ws_plan, ws_timeline, ws_preview, ws_status, ws_activity, ws_subscribe, ws_export, ws_routine_check,
@@ -899,6 +931,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_simulate_apply, ws_simulate_stop, ws_rules_save, ws_modes_save, ws_device_save, ws_device_delete,
         ws_zwave_preset, ws_settings_save, ws_assignment_set, ws_override_start, ws_override_end, ws_resume,
         ws_import, ws_learn, ws_omer_season, ws_omer_preview, ws_omer_save, ws_omer_test,
-        ws_reminders_upcoming, ws_reminders_save, ws_reminders_test,
+        ws_reminders_upcoming, ws_reminders_save, ws_reminders_test, ws_pronunciations_save,
+        ws_pronunciations_preview,
     ):
         websocket_api.async_register_command(hass, handler)

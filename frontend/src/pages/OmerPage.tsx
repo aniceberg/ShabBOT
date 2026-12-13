@@ -195,7 +195,7 @@ export function OmerPage() {
             </select>
           </Field>
         </div>
-        <Field label="Speakers" hint="Media players, speakers or speaker groups. All of them play the announcement together.">
+        <Field label="Speakers" hint="Media players, speakers or speaker groups. All of them play the announcement together. Alexa speakers use Alexa's own English voice, so they can only say the English reminder.">
           <EntityMultiPicker value={draft.players} onChange={(v) => set("players", v)} domains={["media_player"]} />
         </Field>
         <VoicesEditor voices={draft.voices} lang={wantLang} onChange={(v) => set("voices", v)} />

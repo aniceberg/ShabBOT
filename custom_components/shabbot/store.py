@@ -47,6 +47,7 @@ def starter_config(settings: dict[str, Any] | None = None) -> dict[str, Any]:
         "devices": {},
         "omer": copy.deepcopy(DEFAULT_OMER),
         "reminders": copy.deepcopy(DEFAULT_REMINDERS),
+        "pronunciations": {},  # word -> how an English voice should say it (over the built-in list)
     }
 
 
@@ -76,6 +77,7 @@ class ShabbotStore:
                 self.config.setdefault(key, empty)
             self.config["omer"] = {**copy.deepcopy(DEFAULT_OMER), **(self.config.get("omer") or {})}
             self.config["reminders"] = {**copy.deepcopy(DEFAULT_REMINDERS), **(self.config.get("reminders") or {})}
+            self.config.setdefault("pronunciations", {})
         activity = await self._activity_store.async_load()
         self.activity = (activity or {}).get("entries", [])
 

@@ -7,6 +7,7 @@ import { Check, Field, Loading, SaveBar } from "../components/ui";
 import { EntityMultiPicker } from "../components/inputs";
 import { dateShort, dayTime, time } from "../format";
 import { VoicesEditor } from "./OmerPage";
+import { PronunciationCard } from "./PronunciationCard";
 import type { ReminderGroup, ReminderKind, RemindersConfig, UpcomingReminder } from "../types";
 
 type MarkGroup = "candle" | "shkia" | "next_meal";
@@ -164,7 +165,7 @@ export function RemindersPage() {
 
       <div className="sb-card sb-card-pad sb-stack">
         <h3 className="sb-section-title">Where and how</h3>
-        <Field label="Speakers" hint="Media players, speakers or speaker groups. All of them play the reminder together.">
+        <Field label="Speakers" hint="Media players, speakers or speaker groups. All of them play the reminder together. Alexa speakers use Alexa's own English voice.">
           <EntityMultiPicker value={draft.players} onChange={(v) => set("players", v)} domains={["media_player"]} />
         </Field>
         <VoicesEditor voices={draft.voices} lang="en" onChange={(v) => set("voices", v)} />
@@ -193,6 +194,8 @@ export function RemindersPage() {
       </div>
 
       <SaveBar dirty={dirty} saving={saving} error={error} onSave={save} onReset={reset} />
+
+      <PronunciationCard speakWith={draft} />
 
       <div className="sb-card sb-stack" style={{ gap: 0 }}>
         <div className="sb-card-pad" style={{ paddingBottom: 0 }}>

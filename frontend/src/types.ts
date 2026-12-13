@@ -119,6 +119,7 @@ export interface Config {
   devices: Record<string, DeviceConfig>;
   omer: OmerConfig;
   reminders: RemindersConfig;
+  pronunciations: Record<string, string>;
 }
 
 export type ReminderGroup = "candle" | "candle_now" | "shkia" | "shkia_final" | "motzei" | "next_meal";
@@ -189,6 +190,7 @@ export interface Meta {
   default_omer: OmerConfig;
   default_reminders: RemindersConfig;
   reminder_templates: Record<ReminderKind, string>;
+  default_pronunciations: Record<string, string>;
   location: { latitude: number; longitude: number; time_zone: string; elevation: number };
   is_admin: boolean;
 }
