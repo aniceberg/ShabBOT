@@ -199,6 +199,12 @@ export function OmerPage() {
           <EntityMultiPicker value={draft.players} onChange={(v) => set("players", v)} domains={["media_player"]} />
         </Field>
         <VoicesEditor voices={draft.voices} lang={wantLang} onChange={(v) => set("voices", v)} />
+        {draft.style === "full" && draft.voices.some((v) => isReverso(v.engine_id)) && (
+          <div className="sb-banner">
+            Reverso stops reading after about 215 characters, so the full read-out (bracha, count and Harachaman) gets
+            cut short. Choose <i>Count only</i>, or a Microsoft or Home Assistant Cloud voice, to hear all of it.
+          </div>
+        )}
         <div className="sb-grid-2">
           <Field label="Volume (%)" hint="Set on the speakers before speaking. Blank = leave as is.">
             <input className="sb-input" type="number" min={0} max={100} value={draft.volume ?? ""}
@@ -339,6 +345,12 @@ function VoiceRow({ index, value, engines, matches, onChange, onRemove }: {
   );
 }
 
+const GOOGLE_TRANSLATE = "https://my.home-assistant.io/redirect/config_flow_start/?domain=google_translate";
+const hacsLink = (owner: string, repository: string) =>
+  `https://my.home-assistant.io/redirect/hacs_repository/?owner=${owner}&repository=${repository}&category=integration`;
+/** Reverso's free service stops reading after about 215 characters. */
+const isReverso = (engineId: string) => engineId.toLowerCase().includes("reverso");
+
 function NoEngineHint({ lang }: { lang: "he" | "en" }) {
   if (lang === "en") {
     return <div className="sb-banner">No text-to-speech engine with English was found. Add one in Settings → Voice assistants.</div>;
@@ -349,18 +361,27 @@ function NoEngineHint({ lang }: { lang: "he" | "en" }) {
       <span className="sb-hint">Add one of these in Home Assistant, then come back and choose it here:</span>
       <ul style={{ margin: 0, paddingInlineStart: 20, lineHeight: 1.6 }}>
         <li>
-          <b>Home Assistant Cloud</b>: if you subscribe to Nabu Casa, its speech already includes Hebrew neural voices
-          (Avri, Hila). <a href="/config/cloud" target="_top">Open Cloud settings</a>
+          <b>Google Translate</b>: built into Home Assistant, free, no account, set up in a minute. The voice is plainer
+          and less accurate with nikud.{" "}
+          <a href={GOOGLE_TRANSLATE} target="_blank" rel="noreferrer">Add it</a>
         </li>
         <li>
-          <b>Microsoft Azure Speech</b>: the best Hebrew voices (Avri, Hila). Azure's free tier covers a nightly Omer
-          announcement easily; it needs a free Azure account and key.{" "}
-          <a href="https://www.home-assistant.io/integrations/microsoft/" target="_blank" rel="noreferrer">How to set it up</a>
+          <b>Reverso</b>: free natural Hebrew voices (Avri, Hila), no account. Install it from HACS, restart, then add it
+          under Devices & services. It stops reading after about 215 characters, which is enough for{" "}
+          <i>Count only</i> but cuts the full read-out short.{" "}
+          <a href={hacsLink("bywciu", "Home-Assistant-Custom-Components-ReversoTTS")} target="_blank" rel="noreferrer">Open in HACS</a>
         </li>
         <li>
-          <b>Google Translate text-to-speech</b>: free, no account, set up in a minute. The voice is plainer and less
-          accurate with nikud.{" "}
-          <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=google_translate" target="_blank" rel="noreferrer">Add it</a>
+          <b>Microsoft Azure Speech</b>: the same natural voices with no length limit. Azure's free tier covers a nightly
+          Omer announcement easily; it needs a free Azure account and a Speech key. The{" "}
+          <a href={hacsLink("pajeronda", "microsoft")} target="_blank" rel="noreferrer">Microsoft TTS integration on HACS</a>{" "}
+          sets it up from a form, where{" "}
+          <a href="https://www.home-assistant.io/integrations/microsoft/" target="_blank" rel="noreferrer">Home Assistant's own</a>{" "}
+          needs YAML.
+        </li>
+        <li>
+          <b>Home Assistant Cloud</b>: if you subscribe to Nabu Casa, its speech already includes Avri and Hila.{" "}
+          <a href="/config/cloud" target="_top">Open Cloud settings</a>
         </li>
       </ul>
       <span className="sb-hint">Or switch to the simple reminder in English, which works with any engine.</span>

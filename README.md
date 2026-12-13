@@ -27,6 +27,7 @@ Set your home's Shabbat and Yom Tov schedule once, and ShabBOT runs it. It works
 - Your home's location and time zone set correctly in Home Assistant, because all zmanim are calculated from them
 - Devices already in Home Assistant: lights, switches, input booleans, fans, climate, covers, media players or water heaters
 - An administrator login to make changes (other users can open the panel)
+- For spoken reminders and the Omer: speakers in Home Assistant and a text-to-speech engine. The Omer's Hebrew read-out needs an engine that speaks Hebrew; see [Hebrew voices](#hebrew-voices)
 
 ## Set it up
 
@@ -142,7 +143,20 @@ On the **Omer** tab, tick **Announce the Omer every night**, then choose:
 
 ShabBOT works out each night from the Hebrew calendar. The table of all 49 nights shows what will be said and when, and lets you skip any single night. To skip every Shabbat and Yom Tov night, change **On Shabbat and Yom Tov nights** to **Don't announce**. While dry run is on, the announcement is only written to the **Activity** tab.
 
-The full count and the Hebrew reminder need an engine that speaks Hebrew. If you don't have one, the Omer tab suggests some: Home Assistant Cloud and Microsoft Azure Speech have natural Hebrew voices, and Google Translate is free and quick to add. The English reminder works with any engine.
+The full count and the Hebrew reminder need an engine that speaks Hebrew; the English reminder works with any engine.
+
+#### Hebrew voices
+
+Most Home Assistant installs only have English voices, which can't read Hebrew. Add one of these first:
+
+| Engine | Cost | How to add it | Good to know |
+|---|---|---|---|
+| [Google Translate](https://my.home-assistant.io/redirect/config_flow_start/?domain=google_translate) | Free, no account | Built into Home Assistant: **Settings › Devices & services › Add integration** | A plainer voice, less accurate with nikud |
+| [Reverso](https://my.home-assistant.io/redirect/hacs_repository/?owner=bywciu&repository=Home-Assistant-Custom-Components-ReversoTTS&category=integration) | Free, no account | In HACS: download it, restart, then add it under **Devices & services** | Natural voices (Avri, Hila), but it stops after about 215 characters: fine for **Count only**, too short for the full read-out |
+| [Microsoft Azure Speech](https://my.home-assistant.io/redirect/hacs_repository/?owner=pajeronda&repository=microsoft&category=integration) | Azure's free tier is enough | Needs a free Azure account and a Speech key. This HACS integration sets it up from a form; [Home Assistant's own](https://www.home-assistant.io/integrations/microsoft/) needs YAML | The same natural voices, with no length limit |
+| [Home Assistant Cloud](https://www.nabucasa.com/) | Subscription | Already there if you subscribe | Includes Avri and Hila |
+
+If no Hebrew engine is set up, the **Omer** tab shows these options with links.
 
 ### More than one home
 
