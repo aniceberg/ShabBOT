@@ -9,7 +9,8 @@ routine   {id, name, part: night|day|block, color, actions: [action]}
 action    {id, entity_ids (or legacy entity_id), state: on|off, brightness?: 1-100, temperature?: float,
            start: expr, end: expr, end_state?: on|off|leave}
 rule      {id, name, part, match: {day_type?, holiday_group?, holiday?, day_in_block?, weekday?}, routine_id|None}
-mode      {id, name, enabled, start: date, end: date|None, night|day|block: routine_id|"none"|None, protection: bool}
+mode      {id, name, enabled, start: date|None, end: date|None}  a pause (vacation): nothing runs from the
+          start of `start` through the end of `end`; no start = from now, no end = until it's turned off
 assignment  assignments[slot_key | "{block_id}/block"] = {routine_id?, skip?, disabled_actions?: [action_id]}
 """
 
@@ -149,15 +150,21 @@ def _specificity(rule: dict[str, Any]) -> int:
     return sum(1 for v in (rule.get("match") or {}).values() if v not in (None, ""))
 
 
-def active_mode(modes: list[dict[str, Any]], day: date) -> dict[str, Any] | None:
+def _span(mode: dict[str, Any]) -> tuple[date, date]:
+    start = date.fromisoformat(mode["start"]) if mode.get("start") else date.min
+    end = date.fromisoformat(mode["end"]) if mode.get("end") else date.max
+    return start, end
+
+
+def active_mode(modes: list[dict[str, Any]], day: date, last: date | None = None) -> dict[str, Any] | None:
+    """The pause that covers `day` (through `last`, if given), if any. Later-starting pauses win."""
+    last = last or day
     found = None
     for mode in modes:
         if not mode.get("enabled", True):
             continue
-        start = date.fromisoformat(mode["start"])
-        end = date.fromisoformat(mode["end"]) if mode.get("end") else None
-        in_range = start <= day and (end is None or day <= end)
-        if in_range and (found is None or start >= date.fromisoformat(found["start"])):
+        start, end = _span(mode)
+        if start <= day and last <= end and (found is None or start >= _span(found)[0]):
             found = mode
     return found
 
@@ -171,6 +178,12 @@ class Resolution:
 
 
 def resolve(target: Target, config: dict[str, Any]) -> Resolution:
+    # A pause beats everything, a choice on the calendar included. A whole-block baseline is only dropped
+    # when the pause covers every day of the block; the runtime stops acting on paused days in any case.
+    last = target.block.days[-1] if target.slot is None else None
+    mode = active_mode(config.get("modes", []), target.day, last)
+    if mode is not None:
+        return Resolution(None, "mode", mode["name"])
     default = _resolve_default(target, config)
     assignment = (config.get("assignments") or {}).get(target.key) or {}
     if assignment.get("skip"):
@@ -183,12 +196,6 @@ def resolve(target: Target, config: dict[str, Any]) -> Resolution:
 
 def _resolve_default(target: Target, config: dict[str, Any]) -> Resolution:
     routines = config.get("routines", {})
-    mode = active_mode(config.get("modes", []), target.day)
-    if mode is not None and mode.get(target.part) is not None:
-        rid = mode[target.part]
-        if rid == NONE or rid not in routines:
-            return Resolution(None, "mode", mode["name"])
-        return Resolution(rid, "mode", mode["name"])
     candidates = [
         (i, r) for i, r in enumerate(config.get("rules", []))
         if r.get("part") == target.part and r.get("enabled", True) and _rule_matches(r.get("match") or {}, target)

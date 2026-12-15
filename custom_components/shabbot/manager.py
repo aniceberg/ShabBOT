@@ -118,6 +118,7 @@ class ShabbotManager:
         self._simulation_before: dict[str, str] = {}  # entity -> on/off before test mode first touched it
         self.omer = OmerAnnouncer(self)
         self.reminders = ReminderAnnouncer(self)
+        self._vacation_id: str | None = ""  # the pause in effect at the last rebuild ("" = not looked yet)
 
     # ------------------------------------------------------------ config accessors
 
@@ -188,6 +189,23 @@ class ShabbotManager:
     def plan(self, start: date, end: date) -> tuple[list[jcal.Block], list[planner.Instance]]:
         return planner.plan_range(start, end, self.location, self.minhag, self.config)
 
+    def vacation(self) -> dict[str, Any] | None:
+        """The vacation pause in effect today: while set, ShabBOT changes nothing and says nothing."""
+        return planner.active_mode(self.config["modes"], self.now().date())
+
+    def _note_vacation(self) -> None:
+        mode = self.vacation()
+        now_id = mode["id"] if mode else None
+        if now_id == self._vacation_id:
+            return
+        first, self._vacation_id = self._vacation_id == "", now_id
+        if mode:
+            self.log("mode", f"Paused for {mode['name']}: no routines, protection or announcements"
+                     + (f" through {mode['end']}" if mode.get("end") else ""))
+        elif not first:
+            self.log("mode", "Vacation pause ended")
+            self.hass.async_create_task(self.async_reconcile("Vacation pause ended"))
+
     def config_changed(self, reconcile: bool = True) -> None:
         self.store.save_config()
         self.rebuild()
@@ -211,6 +229,7 @@ class ShabbotManager:
         self._schedule_block_change()
         self.omer.schedule()
         self.reminders.schedule()
+        self._note_vacation()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
     def managed_entities(self) -> list[str]:
@@ -285,13 +304,14 @@ class ShabbotManager:
         self._boundary_unsub = None
         if t is None:
             return
+        on_vacation = self.vacation() is not None
         for entity_id in self.timeline.entities_with_boundary(t):
             self.paused.pop(entity_id, None)
             self._reverts.pop(entity_id, None)
             if entity_id in self._trackers:
                 self._trackers[entity_id].reset()
-            if entity_id in self.overrides or self.simulating:
-                continue  # an override re-asserts when it ends; test mode reconciles when it ends
+            if entity_id in self.overrides or self.simulating or on_vacation:
+                continue  # an override re-asserts when it ends; test mode and a pause reconcile when they end
             command = planner.boundary_command(self.timeline, entity_id, t)
             if command is not None:
                 self.hass.async_create_task(self._apply(entity_id, command.state, command.attrs, command.reason))
@@ -300,8 +320,8 @@ class ShabbotManager:
 
     async def async_reconcile(self, reason: str) -> None:
         """Assert the desired state of every managed entity right now (idempotent)."""
-        if self.simulating:
-            return  # test mode owns the devices until it ends
+        if self.simulating or self.vacation():
+            return  # test mode owns the devices until it ends; a vacation pause leaves them alone
         now = self.now()
         for entity_id in self.timeline.entities:
             if entity_id in self.overrides:
@@ -354,14 +374,10 @@ class ShabbotManager:
 
     # ------------------------------------------------------------ protection
 
-    def _mode_allows_protection(self) -> bool:
-        mode = planner.active_mode(self.config["modes"], self.now().date())
-        return mode is None or mode.get("protection", True)
-
     def protected_desired(self, entity_id: str, now: datetime) -> planner.Interval | None:
         if not self.settings.get("protection") or entity_id in self.paused or self.simulating:
             return None
-        if not device_config(self.config, entity_id)["protect"] or not self._mode_allows_protection():
+        if not device_config(self.config, entity_id)["protect"] or self.vacation():
             return None
         return self.timeline.desired_at(entity_id, now)
 
@@ -776,6 +792,7 @@ class ShabbotManager:
             "dry_run": bool(self.settings.get("dry_run")),
             "protection": bool(self.settings.get("protection")),
             "simulation": self.simulation,
+            "vacation": self.vacation(),
             "next_boundary": self._next_boundary.isoformat() if self._next_boundary else None,
             "omer_next": self.omer.next,
             "location": {"latitude": self.location.latitude, "longitude": self.location.longitude,

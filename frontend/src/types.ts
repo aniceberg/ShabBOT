@@ -54,16 +54,13 @@ export interface Rule {
   routine_id: string | null;
 }
 
+/** A vacation pause: nothing runs from the start of `start` through the end of `end`. No start = from now; no end = until turned off. */
 export interface Mode {
   id: string;
   name: string;
   enabled: boolean;
-  start: string;
+  start: string | null;
   end: string | null;
-  night: string | null;
-  day: string | null;
-  block: string | null;
-  protection: boolean;
 }
 
 export interface Matcher {
@@ -293,6 +290,8 @@ export interface Status {
   protection: boolean;
   /** Set while test mode runs (the live engine is paused). */
   simulation: { started: string; expires: string } | null;
+  /** The vacation pause in effect today, if any. */
+  vacation: Mode | null;
   next_boundary: string | null;
   /** The next scheduled Omer announcement, if the reminder is on. */
   omer_next: OmerNight | null;

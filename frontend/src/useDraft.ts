@@ -11,7 +11,10 @@ export function useDraft<T>(source: T | undefined): [T | undefined, (v: T) => vo
   const base = useRef<T | undefined>(source);
   useEffect(() => {
     if (source === undefined) return;
-    setDraft((d) => (d === undefined || same(d, base.current) ? structuredClone(source) : d));
+    // Compare with the copy the draft was made from. React runs the updater later, after base.current
+    // already points at the new source, so it must not read base.current itself.
+    const previous = base.current;
+    setDraft((d) => (d === undefined || same(d, previous) ? structuredClone(source) : d));
     base.current = source;
   }, [source]);
   const dirty = draft !== undefined && source !== undefined && !same(draft, source);

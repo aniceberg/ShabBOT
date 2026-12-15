@@ -111,7 +111,7 @@ export function RulesPage() {
                   <td className="sb-tnum">{dateShort(i.start)}</td>
                   <td>{i.target_title}</td>
                   <td>{i.routine_name ?? <span className="sb-hint">{i.source === "skipped" ? "Skipped" : "Nothing"}</span>}</td>
-                  <td className="sb-hint">{i.source === "rule" ? `Rule: ${i.source_name}` : i.source === "mode" ? `Mode: ${i.source_name}` : i.source === "assignment" ? "Chosen for this date" : i.source === "skipped" ? "Skipped this time" : "No rule"}</td>
+                  <td className="sb-hint">{i.source === "rule" ? `Rule: ${i.source_name}` : i.source === "mode" ? `Paused: ${i.source_name}` : i.source === "assignment" ? "Chosen for this date" : i.source === "skipped" ? "Skipped this time" : "No rule"}</td>
                 </tr>
               ))}
             </tbody>

@@ -122,18 +122,42 @@ def test_assignment_overrides_and_skip() -> None:
     assert planner.resolve(_target("2026-10-17/day"), cfg).routine_id == "lunch"
 
 
-def test_modes_open_ended_and_bounded() -> None:
-    cfg = {**CONFIG, "modes": [
-        {"id": "m1", "name": "Summer", "enabled": True, "start": "2026-10-15", "end": None,
-         "night": "away", "day": "none", "block": None},
-    ]}
-    assert planner.resolve(_target("2026-10-10/night"), cfg).routine_id == "std_night"
-    res = planner.resolve(_target("2026-10-17/night"), cfg)
-    assert (res.routine_id, res.source, res.source_name) == ("away", "mode", "Summer")
-    assert planner.resolve(_target("2026-10-17/day"), cfg).routine_id is None
-    assert planner.resolve(_target("2026-10-17/block"), cfg).routine_id == "baseline"  # None falls through
-    cfg["modes"][0]["end"] = "2026-10-20"
-    assert planner.resolve(_target("2026-10-24/night"), cfg).routine_id == "std_night"
+def _pause(start: str | None, end: str | None, **extra) -> dict:
+    return {"id": "m1", "name": "Vacation", "enabled": True, "start": start, "end": end, **extra}
+
+
+@pytest.mark.parametrize(("start", "end", "paused", "running"), [
+    (None, None, ["2026-10-10", "2026-10-17"], []),                     # Pause
+    (None, "2026-10-12", ["2026-10-10"], ["2026-10-17"]),               # Pause until
+    ("2026-10-15", None, ["2026-10-17"], ["2026-10-10"]),               # Pause from
+    ("2026-10-15", "2026-10-20", ["2026-10-17"], ["2026-10-10", "2026-10-24"]),  # Pause from/through
+])
+def test_pause_stops_every_routine(start, end, paused, running) -> None:
+    # Old modes picked routines per meal; those fields are ignored now. A pause stops everything.
+    cfg = {**CONFIG, "modes": [_pause(start, end, night="away", block=None)]}
+    for day in paused:
+        for part in ("night", "day", "block"):
+            res = planner.resolve(_target(f"{day}/{part}"), cfg)
+            assert (res.routine_id, res.source, res.source_name) == (None, "mode", "Vacation"), (day, part)
+    for day in running:
+        assert planner.resolve(_target(f"{day}/night"), cfg).routine_id == "std_night"
+        assert planner.resolve(_target(f"{day}/block"), cfg).routine_id == "baseline"
+
+
+def test_pause_beats_a_choice_on_the_calendar_and_can_be_turned_off() -> None:
+    cfg = {**CONFIG, "modes": [_pause(None, None)], "assignments": {"2026-10-17/night": {"routine_id": "away"}}}
+    assert planner.resolve(_target("2026-10-17/night"), cfg).routine_id is None
+    cfg["modes"][0]["enabled"] = False
+    assert planner.resolve(_target("2026-10-17/night"), cfg).routine_id == "away"
+
+
+def test_pause_keeps_a_baseline_it_only_partly_covers() -> None:
+    # Shemini Atzeret + Shabbat 2026: Oct 3-4. A pause through Oct 3 leaves the whole-block baseline in the
+    # plan (the runtime ignores it while paused); a pause covering both days drops it.
+    block = _target("2026-10-03/block").block
+    assert [d.isoformat() for d in block.days] == ["2026-10-03", "2026-10-04"]
+    assert planner.active_mode([_pause(None, "2026-10-03")], block.days[0], block.days[-1]) is None
+    assert planner.active_mode([_pause(None, "2026-10-04")], block.days[0], block.days[-1]) is not None
 
 
 # ---------------------------------------------------------------- timeline

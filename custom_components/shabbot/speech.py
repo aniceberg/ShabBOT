@@ -197,6 +197,9 @@ async def async_speak(m: ShabbotManager, cfg: dict[str, Any], text: str, label: 
     if not players or (others and not voices):
         m.log("error", f"{label}: choose at least one speaker and a text-to-speech engine")
         return False
+    if (mode := m.vacation()) and not force:
+        m.log(log_kind, f"Skipped {label}: ShabBOT is paused for {mode['name']}")
+        return False
     if m.settings.get("dry_run") and not force:
         m.log("dry_run", f"Would announce {label} on {', '.join(players)}: {text}")
         return False

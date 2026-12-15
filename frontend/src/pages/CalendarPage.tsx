@@ -201,7 +201,7 @@ function sourceBadge(inst: Instance) {
   switch (inst.source) {
     case "assignment": return <span className="sb-badge sb-badge-accent">Chosen for this date</span>;
     case "skipped": return <span className="sb-badge sb-badge-warn">Skipped this time</span>;
-    case "mode": return <span className="sb-badge sb-badge-candle">Mode: {inst.source_name}</span>;
+    case "mode": return <span className="sb-badge sb-badge-paused">Paused: {inst.source_name}</span>;
     case "rule": return <span className="sb-badge">Default rule: {inst.source_name}</span>;
     default: return <span className="sb-badge">No rule matches</span>;
   }

@@ -18,6 +18,9 @@ shabbot-panel {
   --ok-soft: #e3f4ea;
   --warn: #9a6400;
   --warn-soft: #fdf1d9;
+  --paused: #5b3fa6;
+  --paused-soft: #ece6fa;
+  --paused-bar: #e3dbf7;
   --radius: 10px;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
 
@@ -47,6 +50,9 @@ shabbot-panel[data-color-scheme="dark"] {
   --danger-soft: #3b2420;
   --ok: #6fd39a;
   --ok-soft: #1c3226;
+  --paused: #c9b6ff;
+  --paused-soft: #2c2445;
+  --paused-bar: #241d3a;
   --warn: #f0c060;
   --warn-soft: #3a2f17;
   --shadow: none;
@@ -109,6 +115,27 @@ shabbot-panel *::after {
   gap: 6px;
   flex-wrap: wrap;
   margin-left: auto;
+}
+
+.sb-header-paused {
+  background: var(--paused-bar);
+  border-bottom-color: var(--paused);
+}
+
+.sb-header-paused .sb-tab[aria-selected="true"] {
+  color: var(--paused);
+  border-bottom-color: var(--paused);
+}
+
+.sb-paused-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paused-bar);
+  background: var(--paused);
+  padding: 3px 8px;
+  border-radius: 999px;
 }
 
 .sb-tabs {
@@ -363,6 +390,16 @@ shabbot-panel *::after {
 .sb-badge-ok {
   background: var(--ok-soft);
   color: var(--ok);
+}
+
+.sb-badge-paused {
+  background: var(--paused-soft);
+  color: var(--paused);
+}
+
+.sb-banner.sb-banner-paused {
+  background: var(--paused-soft);
+  color: var(--paused);
 }
 
 .sb-badge-warn {

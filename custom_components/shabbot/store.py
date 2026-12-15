@@ -55,6 +55,9 @@ def device_config(config: dict[str, Any], entity_id: str) -> dict[str, Any]:
     return {**copy.deepcopy(DEFAULT_DEVICE), **(config.get("devices", {}).get(entity_id) or {})}
 
 
+MODE_KEYS = ("id", "name", "enabled", "start", "end")
+
+
 class ShabbotStore:
     """Wraps two HA Stores: the config document and the activity ring buffer."""
 
@@ -78,6 +81,8 @@ class ShabbotStore:
             self.config["omer"] = {**copy.deepcopy(DEFAULT_OMER), **(self.config.get("omer") or {})}
             self.config["reminders"] = {**copy.deepcopy(DEFAULT_REMINDERS), **(self.config.get("reminders") or {})}
             self.config.setdefault("pronunciations", {})
+            # 0.4 and earlier: a mode picked routines per meal. A mode is now a pause that stops everything.
+            self.config["modes"] = [{k: v for k, v in m.items() if k in MODE_KEYS} for m in self.config["modes"]]
         activity = await self._activity_store.async_load()
         self.activity = (activity or {}).get("entries", [])
 

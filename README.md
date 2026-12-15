@@ -13,7 +13,7 @@ Set your home's Shabbat and Yom Tov schedule once, and ShabBOT runs it. It works
 - **Calendar:** see every Shabbat and Yom Tov by year, month, week or day, with the routine planned for each meal.
 - **Routines:** build plans like "Standard Friday night" or "Lunch hosting guests" from rows such as *chandelier on from `sunset+18m` until `11:45pm`*.
 - **Default rules:** choose a routine for each meal once, then change or skip any single meal from the calendar.
-- **Vacation mode:** switch plans for a date range, or until you end it.
+- **Vacation mode:** pause everything (routines, protection, reminders and the Omer) now, until a date, from a date, or for a date range.
 - **Device protection:** if a device changes unexpectedly during Shabbat or Yom Tov, ShabBOT puts it back. It also asks protected devices for their real state every 10 minutes (change it under **Settings › Behavior**), and right after a Z-Wave paddle press, to catch switches that don't report presses at the wall.
 - **Intentional overrides:** a triple-tap or a learned button press pauses protection on a device for a set time.
 - **Test mode:** rehearse the schedule on your real devices before you rely on it.
@@ -92,7 +92,16 @@ On the **Calendar** tab, select a meal, then choose a different routine or **Ski
 
 ### Vacation
 
-On the **Vacation** tab, add a vacation mode with its dates and its routines, or tick **No end date**. An active vacation mode takes priority over your default rules, but not over a choice for a single date on the calendar.
+On the **Vacation** tab, add a pause and choose when it applies:
+
+| Choice | Paused |
+|---|---|
+| **Pause** | From now until you resume |
+| **Pause until…** | From now through the date you pick |
+| **Pause from…** | From the date you pick until you resume |
+| **Pause from… through…** | For the dates you pick |
+
+While ShabBOT is paused it doesn't run routines or protect devices, and it doesn't play reminders or the Omer. It also ignores choices made for single dates on the calendar. A pause starts at midnight on its first day and ends at midnight after its last. When it ends, ShabBOT puts every device where it should be at that moment, even in the middle of Shabbat. The header turns purple and says **Paused** while a pause is on, and **Resume now** ends it early. The `select.shabbot_mode` entity can also start a pause (from today) or end it (**Normal**).
 
 For early Shabbat in the summer, go to the **Settings** tab and turn on **Start Shabbat early in the summer**. Write routine rows with `candle_lighting` rather than `sunset` if they should move with it.
 

@@ -213,3 +213,15 @@ async def test_google_home_resume_is_off_by_default(hass: HomeAssistant, manager
     assert speech.resume_players(manager, [cast]) == []
     assert await speech.async_speak(manager, {"players": [cast], "voices": VOICE, "volume": None}, "Hi", "x", "x")
     assert [c[0] for c in calls] == ["tts.speak"]
+
+
+async def test_vacation_pause_skips_announcements(hass: HomeAssistant, manager: ShabbotManager, calls) -> None:
+    cast = _player(hass, "cast", "kitchen", "idle", volume_level=0.3, is_volume_muted=False)
+    cfg = {"players": [cast], "voices": VOICE, "volume": None}
+    manager.config["modes"] = [{"id": "v", "name": "Vacation", "enabled": True, "start": None, "end": None}]
+    assert not await speech.async_speak(manager, cfg, "Hi", "Omer night 3", "omer")
+    assert calls == []
+    assert manager.store.activity[-1]["message"] == "Skipped Omer night 3: ShabBOT is paused for Vacation"
+    # A test from the panel still plays.
+    assert await speech.async_speak(manager, cfg, "Hi", "Omer night 3", "omer", force=True)
+    assert [c[0] for c in calls] == ["tts.speak"]

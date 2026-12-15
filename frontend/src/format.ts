@@ -122,3 +122,8 @@ export function localInput(iso: string | Date): string {
   }).formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
+
+/** A plain calendar date ("2026-12-14") as "Mon, Dec 14", without time-zone shifts. */
+export const plainDay = (day: string) =>
+  new Intl.DateTimeFormat(undefined, { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })
+    .format(new Date(`${day}T12:00:00Z`));

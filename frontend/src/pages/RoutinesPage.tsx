@@ -67,8 +67,7 @@ export function RoutinesPage() {
   const missingDevice = !!draft && draft.actions.some((a) => entitiesOf(a).length === 0);
   const usage = (id: string) => {
     const rules = data.config.rules.filter((r) => r.routine_id === id).map((r) => r.name);
-    const modes = data.config.modes.filter((m) => [m.night, m.day, m.block].includes(id)).map((m) => m.name);
-    return [...rules.map((n) => `rule “${n}”`), ...modes.map((n) => `mode “${n}”`)];
+    return rules.map((n) => `rule “${n}”`);
   };
 
   const save = async () => {

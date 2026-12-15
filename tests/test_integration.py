@@ -608,3 +608,54 @@ async def test_device_check_interval_setting(
     manager.config_changed(reconcile=False)
     await _advance(hass, freezer, timedelta(minutes=120))
     assert len(calls["refresh_value"]) == 1
+
+
+async def test_vacation_pause_stops_everything_until_it_ends(hass: HomeAssistant, manager: ShabbotManager,
+                                                             freezer: FrozenDateTimeFactory) -> None:
+    """Pause through Friday: nothing happens Friday night, and Saturday it picks up where it should be."""
+    block, sunset = _block_times(manager)
+    manager.config["modes"] = [{"id": "v", "name": "Vacation", "enabled": True, "start": None, "end": "2026-10-09"}]
+    manager.config_changed(reconcile=False)
+    await hass.async_block_till_done()
+    assert manager.vacation() is not None
+    assert manager.status()["vacation"]["name"] == "Vacation"
+    assert "Paused for Vacation" in manager.store.activity[-1]["message"]
+    await _user_toggle(hass, "bedroom", True)
+    await _advance(hass, freezer, block.start + timedelta(seconds=1))
+    assert _state(hass, "bedroom") == "on"  # the baseline didn't run
+    await _advance(hass, freezer, sunset + timedelta(minutes=30))
+    assert _state(hass, "chandelier") == "off" and _state(hass, "hotplate") == "off"  # nor the meal
+    await _user_toggle(hass, "chandelier", True)
+    await _advance(hass, freezer, timedelta(seconds=30))
+    assert _state(hass, "chandelier") == "on"  # and no protection
+    assert manager.protected_desired("input_boolean.chandelier", manager.now()) is None
+    # Saturday 00:05: the pause is over, and ShabBOT puts everything where it belongs now.
+    await _advance(hass, freezer, datetime(2026, 10, 10, 0, 5, 1, tzinfo=TZ))
+    assert manager.vacation() is None
+    assert _state(hass, "bedroom") == "off" and _state(hass, "chandelier") == "off"
+    assert any(e["message"] == "Vacation pause ended" for e in manager.store.activity)
+
+
+async def test_vacation_select_and_saved_pauses(hass: HomeAssistant, manager: ShabbotManager,
+                                                hass_ws_client) -> None:
+    client = await hass_ws_client(hass)
+    # A pause with no dates, and an old-style mode with per-meal routines: those fields are dropped.
+    await client.send_json_auto_id({"type": "shabbot/modes/save", "modes": [
+        {"name": "Pause", "enabled": False},
+        {"name": "Old", "enabled": False, "start": "2026-11-01", "end": None, "night": "fri_away", "protection": False},
+    ]})
+    saved = (await client.receive_json())["result"]
+    assert [(m["name"], m["start"], m["end"]) for m in saved] == [("Pause", None, None), ("Old", "2026-11-01", None)]
+    assert "night" not in saved[1] and "protection" not in saved[1]
+    await client.send_json_auto_id({"type": "shabbot/modes/save", "modes": [
+        {"name": "Bad", "start": "2026-11-05", "end": "2026-11-01"}]})
+    assert not (await client.receive_json())["success"]
+    await hass.services.async_call("select", "select_option", {"entity_id": "select.shabbot_mode", "option": "Pause"},
+                                   blocking=True)
+    await hass.async_block_till_done()
+    assert manager.vacation()["name"] == "Pause"
+    assert hass.states.get("select.shabbot_mode").state == "Pause"
+    await hass.services.async_call("select", "select_option", {"entity_id": "select.shabbot_mode", "option": "Normal"},
+                                   blocking=True)
+    await hass.async_block_till_done()
+    assert manager.vacation() is None

@@ -1,4 +1,4 @@
-"""Mode select: Normal, or one of the configured vacation modes."""
+"""Mode select: Normal, or one of the vacation pauses."""
 
 from __future__ import annotations
 
@@ -36,13 +36,13 @@ class ModeSelect(ShabbotEntity, SelectEntity):
         return mode["name"] if mode else NORMAL
 
     async def async_select_option(self, option: str) -> None:
-        """Choosing a mode starts it today, open-ended; Normal ends any active mode yesterday."""
+        """Choosing a pause starts it today, open-ended; Normal ends any pause in effect yesterday."""
         today = self.manager.now().date()
         for mode in self.manager.config["modes"]:
             if mode["name"] == option:
                 mode.update(enabled=True, start=today.isoformat(), end=None)
             elif planner.active_mode([mode], today) is not None:
-                if mode["start"] >= today.isoformat():
+                if not mode.get("start") or mode["start"] >= today.isoformat():
                     mode["enabled"] = False
                 else:
                     mode["end"] = (today - timedelta(days=1)).isoformat()

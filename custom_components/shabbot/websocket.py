@@ -106,13 +106,9 @@ MODE_SCHEMA = vol.Schema({
     vol.Optional("id"): vol.Any(None, str),
     vol.Required("name"): vol.All(str, vol.Length(min=1)),
     vol.Optional("enabled", default=True): bool,
-    vol.Required("start"): vol.All(str, vol.Date()),
+    vol.Optional("start"): vol.Any(None, vol.All(str, vol.Date())),
     vol.Optional("end"): vol.Any(None, vol.All(str, vol.Date())),
-    vol.Optional("night"): vol.Any(None, str),
-    vol.Optional("day"): vol.Any(None, str),
-    vol.Optional("block"): vol.Any(None, str),
-    vol.Optional("protection", default=True): bool,
-})
+}, extra=vol.REMOVE_EXTRA)  # 0.4 modes also had night/day/block/protection; a pause stops everything
 MATCHER_SCHEMA = vol.Any(None, vol.Schema({vol.Required("event_type"): str, vol.Optional("data"): dict}))
 DEVICE_SCHEMA = vol.Schema({
     vol.Optional("protect"): bool,
@@ -492,10 +488,6 @@ async def ws_routine_delete(hass, connection, msg) -> None:
     for rule in m.config["rules"]:
         if rule.get("routine_id") == rid:
             rule["routine_id"] = None
-    for mode in m.config["modes"]:
-        for part in PARTS:
-            if mode.get(part) == rid:
-                mode[part] = None
     for key, a in list(m.config["assignments"].items()):
         if a.get("routine_id") == rid:
             del m.config["assignments"][key]
@@ -616,7 +608,9 @@ async def ws_modes_save(hass, connection, msg) -> None:
     modes = [MODE_SCHEMA(x) for x in msg["modes"]]
     for mode in modes:
         mode["id"] = mode.get("id") or new_id()
-        if mode.get("end") and mode["end"] < mode["start"]:
+        mode.setdefault("start", None)
+        mode.setdefault("end", None)
+        if mode["start"] and mode["end"] and mode["end"] < mode["start"]:
             raise vol.Invalid(f"{mode['name']}: end date is before start date")
     m.config["modes"] = modes
     m.config_changed()

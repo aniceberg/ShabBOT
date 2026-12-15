@@ -30,8 +30,8 @@ Available zmanim: `alot`, `sunrise`, `chatzot`, `mincha_gedola`, `plag`, `candle
 **Early Shabbat (summer)**: Settings → Early Shabbat lights candles at a fixed time (e.g. 7:00 PM) on Fridays when the normal time would be later than a cutoff (e.g. 7:15 PM), never before plag hamincha, and only on a plain Shabbat (not when it is also Yom Tov). Device protection starts at the early time, and routine rows written with `candle_lighting` move with it; rows written with `sunset` don't, so prefer `candle_lighting` for anything tied to the start of Shabbat.
 
 **Which routine runs** (most specific first):
-1. A choice made for that date on the calendar (a different routine, or *Skip this meal*).
-2. An active vacation mode.
+1. Nothing, during a vacation pause. A pause stops routines, protection, reminders and the Omer.
+2. A choice made for that date on the calendar (a different routine, or *Skip this meal*).
 3. The default rule with the most matching conditions (kind of day, holiday, day number, weekday); ties go to the rule higher in the list.
 
 ## Overrides
@@ -68,7 +68,7 @@ While a test runs, protection and the real schedule are paused. When it ends (or
 | `calendar.shabbot_shabbat_yom_tov`, `calendar.shabbot_routines` | also visible in HA's Calendar |
 | `sensor.shabbot_next_candle_lighting`, `sensor.shabbot_next_havdalah` | timestamps |
 | `sensor.shabbot_active_overrides` | count, with details in attributes |
-| `select.shabbot_mode` | Normal / your modes (selecting one starts it today, open-ended) |
+| `select.shabbot_mode` | Normal / your vacation pauses (selecting one starts it today, open-ended; Normal ends it) |
 | `switch.shabbot_device_protection`, `switch.shabbot_dry_run` | |
 
 Actions: `shabbot.start_override`, `shabbot.end_override`, `shabbot.set_slot_routine`, `shabbot.skip_slot`, `shabbot.reconcile`.
