@@ -15,6 +15,7 @@ Set your home's Shabbat and Yom Tov schedule once, and ShabBOT runs it. It works
 - **Default rules:** choose a routine for each meal once, then change or skip any single meal from the calendar.
 - **Vacation mode:** pause everything (routines, protection, reminders and the Omer) now, until a date, from a date, or for a date range.
 - **Device protection:** if a device changes unexpectedly during Shabbat or Yom Tov, ShabBOT puts it back. It also asks protected devices for their real state every 10 minutes (change it under **Settings › Behavior**), and right after a Z-Wave paddle press, to catch switches that don't report presses at the wall.
+- **Power cut recovery:** when Home Assistant comes back, ShabBOT puts devices where they should be, including any "off" they missed. See [after a power cut](docs/reference.md#after-a-power-cut-or-restart).
 - **Intentional overrides:** a triple-tap or a learned button press pauses protection on a device for a set time.
 - **Test mode:** rehearse the schedule on your real devices before you rely on it.
 - **Spoken reminders:** your speakers count down to candle lighting and shkia, say when to stop melacha, and say when it's permitted again.

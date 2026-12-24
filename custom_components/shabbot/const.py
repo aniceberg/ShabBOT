@@ -11,6 +11,7 @@ VERSION: Final = "0.4.1"
 STORAGE_VERSION: Final = 1
 STORAGE_KEY_CONFIG: Final = f"{DOMAIN}.config"
 STORAGE_KEY_ACTIVITY: Final = f"{DOMAIN}.activity"
+STORAGE_KEY_HEARTBEAT: Final = f"{DOMAIN}.heartbeat"
 
 PANEL_URL: Final = "shabbot"
 PANEL_STATIC_URL: Final = "/shabbot_static"

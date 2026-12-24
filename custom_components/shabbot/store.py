@@ -1,4 +1,4 @@
-"""Persistence for ShabBOT: config (routines, rules, modes, ...) and the activity log."""
+"""Persistence for ShabBOT: config (routines, rules, modes, ...), the activity log and the heartbeat."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from .const import (
     STARTER_RULES,
     STORAGE_KEY_ACTIVITY,
     STORAGE_KEY_CONFIG,
+    STORAGE_KEY_HEARTBEAT,
     STORAGE_VERSION,
 )
 
@@ -59,11 +60,12 @@ MODE_KEYS = ("id", "name", "enabled", "start", "end")
 
 
 class ShabbotStore:
-    """Wraps two HA Stores: the config document and the activity ring buffer."""
+    """Wraps the HA Stores: the config document, the activity ring buffer and the heartbeat."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         self._config_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY_CONFIG)
         self._activity_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY_ACTIVITY)
+        self._heartbeat_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY_HEARTBEAT)
         self.config: dict[str, Any] = {}
         self.activity: list[dict[str, Any]] = []
 
@@ -92,6 +94,12 @@ class ShabbotStore:
     async def async_flush(self) -> None:
         await self._config_store.async_save(self.config)
         await self._activity_store.async_save({"entries": self.activity})
+
+    async def async_load_heartbeat(self) -> dict[str, Any]:
+        return await self._heartbeat_store.async_load() or {}
+
+    async def async_save_heartbeat(self, beat: dict[str, Any]) -> None:
+        await self._heartbeat_store.async_save(beat)
 
     def add_activity(self, kind: str, message: str, entity_id: str | None = None, **extra: Any) -> dict[str, Any]:
         entry = {"ts": dt_util.utcnow().isoformat(), "kind": kind, "entity_id": entity_id, "message": message, **extra}

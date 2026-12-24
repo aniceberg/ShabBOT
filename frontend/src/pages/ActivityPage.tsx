@@ -12,6 +12,7 @@ const KIND: Record<string, { label: string; cls: string }> = {
   override_start: { label: "Override", cls: "sb-badge-candle" },
   override_end: { label: "Resumed", cls: "sb-badge-ok" },
   storm: { label: "Gave up", cls: "sb-badge-danger" },
+  outage: { label: "Outage", cls: "sb-badge-warn" },
   error: { label: "Error", cls: "sb-badge-danger" },
   settings: { label: "Settings", cls: "" },
   reminder: { label: "Reminder", cls: "sb-badge-accent" },
@@ -23,7 +24,7 @@ const FILTERS: Record<Filter, (k: string) => boolean> = {
   all: () => true,
   changes: (k) => ["command", "revert", "dry_run", "simulation"].includes(k),
   overrides: (k) => k.startsWith("override"),
-  problems: (k) => ["error", "storm"].includes(k),
+  problems: (k) => ["error", "storm", "outage"].includes(k),
 };
 
 export function ActivityPage() {

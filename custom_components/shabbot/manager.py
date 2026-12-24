@@ -28,6 +28,7 @@ from . import links
 from .const import PLAN_HORIZON_DAYS, POLL_SECONDS, SIGNAL_ACTIVITY, SIGNAL_UPDATE, SIMULATION_IDLE_MINUTES
 from .core import astro, gestures, jcal, planner
 from .omer import OmerAnnouncer
+from .outage import OutageRecovery
 from .reminders import ReminderAnnouncer
 from .store import ShabbotStore, device_config
 
@@ -118,6 +119,7 @@ class ShabbotManager:
         self._simulation_before: dict[str, str] = {}  # entity -> on/off before test mode first touched it
         self.omer = OmerAnnouncer(self)
         self.reminders = ReminderAnnouncer(self)
+        self.outage = OutageRecovery(self)
         self._vacation_id: str | None = ""  # the pause in effect at the last rebuild ("" = not looked yet)
 
     # ------------------------------------------------------------ config accessors
@@ -163,7 +165,7 @@ class ShabbotManager:
         self.rebuild()
         self._unsubs.append(async_track_time_interval(self.hass, self._poll, timedelta(seconds=POLL_SECONDS)))
         self._unsubs.append(async_track_time_change(self.hass, self._daily, hour=0, minute=5, second=0))
-        await self.async_reconcile("Home Assistant started")
+        await self.outage.async_start()
 
     async def async_stop(self) -> None:
         for unsub in [*self._unsubs, *self._event_unsubs, *self._pending_revert.values(),
@@ -177,6 +179,7 @@ class ShabbotManager:
         self._press_timers.clear()
         self.omer.cancel()
         self.reminders.cancel()
+        await self.outage.async_beat()
         await self.store.async_flush()
 
     @callback
@@ -314,6 +317,7 @@ class ShabbotManager:
                 continue  # an override re-asserts when it ends; test mode and a pause reconcile when they end
             command = planner.boundary_command(self.timeline, entity_id, t)
             if command is not None:
+                self.outage.note_command(entity_id, command)
                 self.hass.async_create_task(self._apply(entity_id, command.state, command.attrs, command.reason))
         self._schedule_next_boundary()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
@@ -333,6 +337,10 @@ class ShabbotManager:
             if not matches(state, desired.state):
                 await self._apply(entity_id, desired.state, desired.attrs, f"{desired.routine_name} ({reason})")
 
+    def in_state(self, entity_id: str, desired: str) -> bool:
+        state = self.hass.states.get(entity_id)
+        return state is not None and matches(state, desired)
+
     def _remember(self, ctx: Context, entity_id: str, state: str) -> None:
         now = dt_util.utcnow()
         self._own_contexts = {k: v for k, v in self._own_contexts.items() if v > now}
@@ -347,16 +355,19 @@ class ShabbotManager:
         return bool(expected and expected[1] > dt_util.utcnow() and matches(state, expected[0]))
 
     async def _apply(self, entity_id: str, state: str, attrs: dict[str, Any], reason: str,
-                     kind: str = "command", force: bool = False) -> None:
-        """Send the service calls for a desired state. `force` (test mode) acts even in dry run."""
+                     kind: str = "command", force: bool = False) -> bool:
+        """Send the service calls for a desired state. `force` (test mode) acts even in dry run.
+
+        Returns whether they went through (or would have, in dry run).
+        """
         current = self.hass.states.get(entity_id)
         name = current.name if current else entity_id
         if current is None:
             self.log("error", f"{entity_id} not found in Home Assistant", entity_id)
-            return
+            return False
         if self.settings.get("dry_run") and not force:
             self.log("dry_run", f"Would turn {state} {name} — {reason}", entity_id, state=state, would=kind)
-            return
+            return True
         ctx = Context()
         self._remember(ctx, entity_id, state)
         try:
@@ -368,9 +379,10 @@ class ShabbotManager:
                     await self.hass.services.async_call(domain, service, data, blocking=True, context=ctx)
         except Exception as err:  # noqa: BLE001 - any device failure must not stop the engine
             self.log("error", f"Failed to turn {state} {name}: {err}", entity_id)
-            return
+            return False
         verb = {"revert": "Reverted", "simulation": "Test: turned"}.get(kind, "Turned")
         self.log(kind, f"{verb} {name} {state} — {reason}", entity_id, state=state)
+        return True
 
     # ------------------------------------------------------------ protection
 
@@ -486,10 +498,11 @@ class ShabbotManager:
 
     @callback
     def _poll(self, _now: datetime) -> None:
+        recovering = self.outage.tick()
         now = self.now()
         grace = timedelta(seconds=float(self.settings.get("grace_seconds", 4)))
         for entity_id in self.timeline.entities:
-            if entity_id in self.overrides or entity_id in self._pending_revert:
+            if entity_id in self.overrides or entity_id in self._pending_revert or entity_id in recovering:
                 continue
             desired = self.protected_desired(entity_id, now)
             state = self.hass.states.get(entity_id)

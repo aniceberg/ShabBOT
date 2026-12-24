@@ -468,6 +468,11 @@ class Timeline:
     def entities_with_boundary(self, t: datetime) -> list[str]:
         return [e for e, bounds in self._bounds.items() if t in bounds]
 
+    def boundaries(self, entity_id: str, after: datetime, until: datetime) -> list[datetime]:
+        """This entity's boundaries after `after`, up to and including `until`."""
+        bounds = self._bounds.get(entity_id, [])
+        return bounds[bisect_right(bounds, after):bisect_right(bounds, until)]
+
     def ending_at(self, entity_id: str, t: datetime) -> Interval | None:
         """The interval that was in effect just before t, if it ends exactly at t."""
         ending = [iv for iv in self.intervals.get(entity_id, ()) if iv.end == t]
@@ -521,6 +526,15 @@ def boundary_command(timeline: Timeline, entity_id: str, t: datetime) -> Boundar
             instance_key=ending.instance_key, action_id=ending.action_id, cause="end", expr=ending.end_expr,
             reason=f"End of {ending.routine_name}",
         )
+    return None
+
+
+def last_command(timeline: Timeline, entity_id: str, after: datetime,
+                 until: datetime) -> tuple[datetime, BoundaryCommand] | None:
+    """The last command `entity_id` was due after `after`, up to and including `until`."""
+    for t in reversed(timeline.boundaries(entity_id, after, until)):
+        if (command := boundary_command(timeline, entity_id, t)) is not None:
+            return t, command
     return None
 
 

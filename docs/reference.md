@@ -49,6 +49,26 @@ Z-Wave note: Zooz switches send scene events only when *scene control* is enable
 
 "Also override these devices" lets a single switch's gesture release a whole room.
 
+## After a power cut or restart
+
+ShabBOT saves the time every minute, so when Home Assistant starts it knows how long it was down. On Linux (Home Assistant OS, Docker, a NAS) it also knows whether the whole machine rebooted, which is what a power cut looks like.
+
+| What happened | What ShabBOT does once Home Assistant has started |
+|---|---|
+| Home Assistant was down or restarted | Sets each device to what the schedule wants now. A device with nothing scheduled now gets the last change it missed, e.g. an "off" at 10:30 AM. |
+| The machine rebooted | The same, and sends the last scheduled "off" of this Shabbat/Yom Tov again, even if it was sent before the outage, because outlets can come back on by themselves. Switches and lights are sent their state even if Home Assistant already shows it, since that may be out of date. |
+
+- A device that's still offline is retried every minute for 30 minutes, whether or not it's protected.
+- Once Shabbat/Yom Tov is over, a change missed more than 12 hours ago is dropped, except an "off" after a reboot.
+- If the machine starts with the wrong time (a Raspberry Pi without a clock battery) and the clock is corrected later, ShabBOT recovers then.
+- Overrides that were running are forgotten. Missed reminders and Omer announcements aren't said late.
+- Dry run and vacation pauses still apply.
+- The **Activity** tab shows how long ShabBOT was down and how many devices it set. If you chose a notification service, outages that touched Shabbat/Yom Tov or any device are sent there too.
+
+ShabBOT can't see a power cut that Home Assistant itself didn't lose power in (it's on a battery backup). Protected devices with something scheduled are still corrected within about a minute of reporting the wrong state.
+
+For this to work, set the machine to **power on by itself** when power returns, and choose "off" as the power-loss state of any outlet that heats something, since that's how it stays until Home Assistant is up.
+
 ## Test mode
 
 The **Test** tab rehearses the schedule on your real devices. Pick a range (it defaults to the next Shabbat/Yom Tov, an hour either side) and ShabBOT steps through every scheduled change in it, grouped by time:
